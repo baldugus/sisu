@@ -23,10 +23,11 @@ jobs:
             libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libzstd-dev libasound2-dev \
             libfontconfig-dev libglib2.0-dev libgtk-3-dev pkg-config cmake
 
+      # Instala a versão e os componentes de rust-toolchain.toml.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+        run: |
+          rustup toolchain install
+          rustc --version
 
       - name: Cache
         uses: Swatinem/rust-cache@v2
@@ -39,3 +40,44 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build release
+        run: cargo build --release -p sisu-app
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) {
+            $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+            if (-not (Test-Path $makensis)) {
+              choco install nsis -y --no-progress
+            }
+          }
+          $version = ((cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq 'sisu-app').version
+          & $makensis "/DVERSION=$version" build\windows\installer\sisu.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: sisu-windows-installer
+          path: target/release/sisu-*-installer.exe
+          if-no-files-found: error

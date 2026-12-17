@@ -96,7 +96,16 @@ pub fn parse_bytes(
             institution = row.get("SG_IES");
             degree = row.get("NO_CURSO");
         }
-        registrations.push(row.parse()?);
+        let reg = row.parse()?;
+        // Na lista de aprovados a classificação decide o semestre: sem ela o
+        // aluno cairia no 1º semestre por engano.
+        if kind == SelectionKind::Approved && reg.ranking <= 0 {
+            return Err(row.invalid(
+                "NU_CLASSIFICACAO",
+                "vazio ou zero, obrigatório na lista de aprovados",
+            ));
+        }
+        registrations.push(reg);
     }
     if registrations.is_empty() {
         return Err(Error::NoRegistrationsFound);
@@ -252,7 +261,7 @@ mod tests {
             line("Matutino", "4", "1", "1"),
             line("Noturno", "4", "2", "")
         );
-        let parsed = parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Approved, 2026).unwrap();
+        let parsed = parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Waitlist, 2026).unwrap();
         assert_eq!(parsed.registrations.len(), 2);
         assert_eq!(parsed.institution, "FAETERJ-Rio");
         assert_eq!(parsed.degree, "ANÁLISE");
@@ -270,6 +279,30 @@ mod tests {
         let text = format!("{HEADER}\n{}\n", line("Matutino", "4", "1", "1"));
         let parsed = parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Approved, 2026).unwrap();
         assert_eq!(parsed.registrations[0].composite_score, Score(65516));
+    }
+
+    #[test]
+    fn approved_without_ranking_is_rejected() {
+        for ranking in ["", "0"] {
+            let text = format!(
+                "{HEADER}\n{}\n{}\n",
+                line("Matutino", "4", "1", "1"),
+                line("Matutino", "4", "2", ranking)
+            );
+            let err =
+                parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Approved, 2026).unwrap_err();
+            assert!(matches!(
+                err,
+                Error::LineMapping {
+                    line: 2,
+                    field: "NU_CLASSIFICACAO",
+                    ..
+                }
+            ));
+        }
+        // Na lista de espera a classificação pode faltar.
+        let text = format!("{HEADER}\n{}\n", line("Matutino", "4", "1", ""));
+        assert!(parse_bytes(text.as_bytes(), "w.csv", SelectionKind::Waitlist, 2026).is_ok());
     }
 
     #[test]

@@ -6,9 +6,11 @@
 //! (classificação; sem classificação por último; empate pela maior nota).
 //!
 //! Subir alunos do 2º para o 1º semestre não é feito aqui: é uma ação do
-//! operador dentro de uma chamada aberta (ver `Sisu::offer_promotion`). Para
-//! guardar as vagas do 1º semestre para esses alunos, o operador fecha o 1º
-//! semestre; a lista de espera então só preenche o 2º.
+//! operador dentro de uma chamada aberta (ver `Sisu::offer_promotion`). Se
+//! ainda há quem possa subir, o operador reabre a última chamada e convida
+//! antes de criar a próxima, porque depois a anterior não pode ser reaberta.
+//! Fechar o 1º semestre não guarda vagas para quem sobe: ninguém mais sobe e
+//! a lista de espera só preenche o 2º.
 
 use crate::model::{Score, call_order};
 

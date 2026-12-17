@@ -386,6 +386,18 @@ impl Registration {
     }
 }
 
+/// Ordem das listas de alunos: aprovados antes da lista de espera, porque as
+/// classificações das duas listas não se comparam, e dentro de cada uma a
+/// ordem de convocação.
+pub fn list_order(a: &Registration, b: &Registration) -> std::cmp::Ordering {
+    (a.selection_kind == SelectionKind::Waitlist)
+        .cmp(&(b.selection_kind == SelectionKind::Waitlist))
+        .then(call_order(
+            (a.ranking, a.composite_score, a.id),
+            (b.ranking, b.composite_score, b.id),
+        ))
+}
+
 /// Ordem de convocação: melhor classificação primeiro, classificação 0 (sem
 /// classificação) por último, empate pela nota (maior primeiro) e depois pelo
 /// id da inscrição.

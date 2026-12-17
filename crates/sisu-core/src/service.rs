@@ -252,17 +252,49 @@ fn q_promotable(conn: &Connection) -> Result<Vec<Registration>> {
            )",
         [],
     )?;
+    // Aprovados primeiro: as classificações das duas listas não se comparam.
     sort_for_call(&mut regs);
     Ok(regs)
 }
 
+/// Cada curso não pode ter mais aprovados num semestre do que vagas nele.
+/// O semestre sai da classificação, como na abertura da chamada 1; as vagas
+/// são as da primeira linha do curso, como na criação do curso.
+fn check_approved_fit(parsed: &ParsedSelection) -> Result<()> {
+    let mut courses: Vec<(TimeSlot, &str, i64, [i64; 2])> = Vec::new();
+    for reg in &parsed.registrations {
+        let i = match courses
+            .iter()
+            .position(|c| c.0 == reg.time_slot && c.1 == reg.quota)
+        {
+            Some(i) => i,
+            None => {
+                courses.push((reg.time_slot, &reg.quota, reg.seats, [0, 0]));
+                courses.len() - 1
+            }
+        };
+        let per_semester = courses[i].2 / 2;
+        let semester = if reg.ranking <= per_semester { 0 } else { 1 };
+        courses[i].3[semester] += 1;
+    }
+    for (time_slot, quota, seats, counts) in courses {
+        for (s, &count) in counts.iter().enumerate() {
+            if count > seats / 2 {
+                return Err(Error::TooManyApproved {
+                    time_slot: time_slot.label(),
+                    quota: quota.to_string(),
+                    semester: s as i64 + 1,
+                    count,
+                    seats: seats / 2,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 fn sort_for_call(regs: &mut [Registration]) {
-    regs.sort_by(|a, b| {
-        call_order(
-            (a.ranking, a.composite_score, a.id),
-            (b.ranking, b.composite_score, b.id),
-        )
-    });
+    regs.sort_by(list_order);
 }
 
 fn q_entry(
@@ -429,6 +461,9 @@ impl Sisu {
 
     pub fn load_parsed(&mut self, parsed: ParsedSelection) -> Result<()> {
         self.check_can_load(parsed.kind)?;
+        if parsed.kind == SelectionKind::Approved {
+            check_approved_fit(&parsed)?;
+        }
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO selections (kind, name, year, institution, degree) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -821,18 +856,7 @@ impl Sisu {
                     b.registration.course.time_slot,
                     &b.registration.course.quota,
                 ))
-                .then(call_order(
-                    (
-                        a.registration.ranking,
-                        a.registration.composite_score,
-                        a.registration.id,
-                    ),
-                    (
-                        b.registration.ranking,
-                        b.registration.composite_score,
-                        b.registration.id,
-                    ),
-                ))
+                .then(list_order(&a.registration, &b.registration))
         });
         Ok(out)
     }
@@ -1128,12 +1152,58 @@ impl Sisu {
     // ----------------------------------------------------- arquivos e dados
 
     /// Copia o banco inteiro para `path`.
+    ///
+    /// Grava num arquivo temporário ao lado do destino e só então o renomeia,
+    /// para que uma falha no meio não apague um backup que já existia.
     pub fn backup(&self, path: &Path) -> Result<()> {
-        if path.exists() {
-            std::fs::remove_file(path)?;
+        self.refuse_own_file(path)?;
+        let name = path
+            .file_name()
+            .ok_or_else(|| Error::FileNotFound(path.to_path_buf()))?;
+        let mut tmp_name = name.to_os_string();
+        tmp_name.push(".sisu-tmp");
+        let tmp = path.with_file_name(tmp_name);
+        if tmp.exists() {
+            std::fs::remove_file(&tmp)?;
         }
-        self.conn
-            .backup(MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
+        let written = self
+            .conn
+            .backup(MAIN_DB, &tmp, None::<fn(rusqlite::backup::Progress)>)
+            .map_err(Error::from)
+            .and_then(|()| std::fs::rename(&tmp, path).map_err(Error::from));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written
+    }
+
+    /// Recusa usar o próprio arquivo do banco (ou seus arquivos auxiliares)
+    /// como backup ou origem de restauração.
+    fn refuse_own_file(&self, path: &Path) -> Result<()> {
+        let Some(db) = &self.path else {
+            return Ok(());
+        };
+        let canon = |p: &Path| -> Option<PathBuf> {
+            let dir = p.parent().filter(|d| !d.as_os_str().is_empty());
+            let dir = dir.unwrap_or(Path::new("."));
+            Some(dir.canonicalize().ok()?.join(p.file_name()?))
+        };
+        let (Some(db), Some(target)) = (canon(db), canon(path)) else {
+            return Ok(());
+        };
+        let same = ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
+            let mut own = db.as_os_str().to_os_string();
+            own.push(suffix);
+            if cfg!(windows) {
+                own.to_string_lossy().to_lowercase()
+                    == target.as_os_str().to_string_lossy().to_lowercase()
+            } else {
+                own == target.as_os_str()
+            }
+        });
+        if same {
+            return Err(Error::BackupIsDatabase);
+        }
         Ok(())
     }
 
@@ -1142,6 +1212,7 @@ impl Sisu {
         if !path.exists() {
             return Err(Error::FileNotFound(path.to_path_buf()));
         }
+        self.refuse_own_file(path)?;
         {
             let src = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(|_| Error::InvalidBackup)?;
@@ -1152,8 +1223,11 @@ impl Sisu {
                 db::check_version(&src, Some(path))?;
                 return Err(Error::InvalidBackup);
             }
-            if version != db::SCHEMA_VERSION {
+            if version > db::SCHEMA_VERSION {
                 return Err(Error::NewerDatabase(version));
+            }
+            if version < db::SCHEMA_VERSION {
+                return Err(Error::OlderBackup(version));
             }
         }
         self.conn
@@ -1195,10 +1269,7 @@ impl Sisu {
         regs.sort_by(|a, b| {
             (a.semester(), a.course.time_slot, &a.course.quota)
                 .cmp(&(b.semester(), b.course.time_slot, &b.course.quota))
-                .then(call_order(
-                    (a.ranking, a.composite_score, a.id),
-                    (b.ranking, b.composite_score, b.id),
-                ))
+                .then(list_order(a, b))
         });
         Ok(regs)
     }

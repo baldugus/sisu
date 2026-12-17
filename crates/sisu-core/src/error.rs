@@ -35,6 +35,17 @@ pub enum Error {
         "Linha {line} do arquivo CSV: o número total de vagas ({count}) deve ser par para divisão entre semestres."
     )]
     OddSeatsCount { line: usize, count: i64 },
+    #[error(
+        "O curso {time_slot}, {quota} tem {count} aprovados para o {semester}º semestre, mas só {seats} vagas. \
+         Confira a classificação (NU_CLASSIFICACAO) no arquivo."
+    )]
+    TooManyApproved {
+        time_slot: &'static str,
+        quota: String,
+        semester: i64,
+        count: i64,
+        seats: i64,
+    },
 
     // Seleções
     #[error("Seleção não encontrada.")]
@@ -126,8 +137,14 @@ pub enum Error {
     LegacyDatabase(PathBuf),
     #[error("Este banco de dados é de uma versão mais nova do SISU (versão {0}).")]
     NewerDatabase(i64),
+    #[error(
+        "Este backup é de uma versão mais antiga do SISU (versão {0}) e não pode ser restaurado."
+    )]
+    OlderBackup(i64),
     #[error("O arquivo não é um backup válido desta versão do SISU.")]
     InvalidBackup,
+    #[error("Escolha outro arquivo: este é o próprio banco de dados em uso.")]
+    BackupIsDatabase,
 
     #[error("Erro no banco de dados: {0}")]
     Sqlite(#[from] rusqlite::Error),

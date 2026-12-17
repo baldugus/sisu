@@ -4,7 +4,8 @@
 //!
 //! Etapas: `importado` (só a 1ª chamada aberta), `chamada` (1ª chamada com
 //! matrículas, faltas e um convite para subir; padrão), `espera` (1ª chamada
-//! fechada e a 2ª aberta).
+//! fechada e a 2ª aberta), `previa` (1ª chamada fechada sem convites para
+//! subir, para ver o aviso na prévia da 2ª).
 
 use std::fmt::Write as _;
 
@@ -128,6 +129,14 @@ fn main() {
         };
         s.set_outcome(call, e.entry.registration_id, e.entry.kind, outcome)
             .unwrap();
+    }
+    if stage == "previa" {
+        // 1ª chamada fechada sem convites: a prévia da 2ª avisa quem ainda
+        // poderia subir.
+        s.close_call(call).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        println!("Banco de demonstração criado em {path} (etapa: {stage}).");
+        return;
     }
     // Um convite para subir em cada curso com vaga no 1º semestre.
     for p in s.promotion_options(call).unwrap() {

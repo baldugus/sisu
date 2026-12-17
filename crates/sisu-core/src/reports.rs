@@ -72,7 +72,7 @@ fn call_groups(
         if regs.is_empty() {
             continue;
         }
-        regs.sort_by(|a, b| a.ranking.cmp(&b.ranking).then(a.id.cmp(&b.id)));
+        regs.sort_by(list_order);
         groups.push((course, regs));
     }
     Ok(groups)

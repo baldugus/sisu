@@ -10,7 +10,7 @@ This branch is a proposed rewrite in Rust with a native [GPUI](https://www.gpui.
 
 ## Tech Stack
 
-- **Language**: Rust (edition 2024, Rust 1.92+)
+- **Language**: Rust (edition 2024, Rust 1.100+; `rust-toolchain.toml` pins it, and older versions fail to build GPUI)
 - **UI**: GPUI (Zed's UI framework) through [`gpui-kit`](https://crates.io/crates/gpui-kit) / gpui-component
 - **Database**: SQLite through `rusqlite` (bundled SQLite)
 - **PDF**: `pdf-writer` with embedded Liberation Sans fonts
@@ -28,5 +28,16 @@ On Linux, GPUI needs these system packages (Debian/Ubuntu names):
 `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libzstd-dev libasound2-dev libfontconfig-dev libglib2.0-dev libgtk-3-dev pkg-config cmake`, plus a Vulkan driver at run time. macOS needs Xcode's command line tools; Windows needs the MSVC toolchain.
 
 The database lives in the user's config directory (`sisu/sisu2.db`). Databases created by the Go version (`sisu/sisu.db`) are not opened: their schema is different, and the app says so instead of touching them.
+
+### Windows installer
+
+The release build opens without a console window. To make the installer (needs [NSIS](https://nsis.sourceforge.io/) 3):
+
+```powershell
+cargo build --release -p sisu-app
+makensis /DVERSION=0.2.0 build\windows\installer\sisu.nsi    # writes target\release\sisu-0.2.0-amd64-installer.exe
+```
+
+The icon and manifest in `build/windows` are embedded in `sisu.exe` by `crates/sisu-app/build.rs`. CI builds the installer on every pull request and keeps it as a workflow artifact. Uninstalling keeps the database. Because the release build has no console, `sisu --help` prints nothing there; use a debug build to see it.
 
 See **`CLAUDE.md`** for architecture notes and **`docs/`** for the testing guide and design backlog.

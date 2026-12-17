@@ -1,5 +1,9 @@
 //! SISU: interface gráfica em GPUI.
 
+// No Windows, a versão de release abre sem janela de console. A de
+// desenvolvimento mantém o console para os logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod cli;
 mod pages;

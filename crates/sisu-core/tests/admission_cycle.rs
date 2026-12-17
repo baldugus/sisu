@@ -115,6 +115,27 @@ fn import_errors_leave_database_untouched() {
         s.load_selection(SelectionKind::Approved, 2026, &data("nao_existe.csv")),
         Err(Error::FileNotFound(_))
     ));
+    // Mais aprovados que vagas num semestre: 4 vagas (2 por semestre) e 8
+    // aprovados, 6 deles classificados para o 2º.
+    let dir = tempfile::tempdir().unwrap();
+    let approved = std::fs::read_to_string(data("approved_promotion.csv")).unwrap();
+    let waitlist = std::fs::read_to_string(data("waitlist_promotion.csv")).unwrap();
+    let extra: String = waitlist.lines().skip(1).map(|l| format!("{l}\n")).collect();
+    let crowded = dir.path().join("crowded.csv");
+    std::fs::write(&crowded, format!("{}\n{extra}", approved.trim_end())).unwrap();
+    let err = s
+        .load_selection(SelectionKind::Approved, 2026, &crowded)
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        Error::TooManyApproved {
+            semester: 2,
+            count: 6,
+            seats: 2,
+            ..
+        }
+    ));
+    assert!(err.to_string().contains("Matutino"), "{err}");
     assert!(s.selection(SelectionKind::Approved).unwrap().is_none());
     assert!(s.calls().unwrap().is_empty());
 }
@@ -779,6 +800,32 @@ fn backup_restore_and_destroy() {
     assert!(s.restore(&junk).is_err());
     assert_eq!(s.registrations().unwrap().len(), 5);
 
+    // O próprio banco não pode ser destino nem origem; nada muda.
+    assert!(matches!(s.backup(&db_path), Err(Error::BackupIsDatabase)));
+    let wal = dir.path().join("sisu.db-wal");
+    assert!(matches!(s.backup(&wal), Err(Error::BackupIsDatabase)));
+    let same_via_dot = dir.path().join(".").join("sisu.db");
+    assert!(matches!(
+        s.backup(&same_via_dot),
+        Err(Error::BackupIsDatabase)
+    ));
+    assert!(matches!(s.restore(&db_path), Err(Error::BackupIsDatabase)));
+    assert_eq!(s.registrations().unwrap().len(), 5);
+    s.delete_selection(SelectionKind::Approved).unwrap();
+    assert!(s.registrations().unwrap().is_empty());
+
+    // Um backup que falha no meio não apaga o anterior nem deixa lixo.
+    let missing_dir = dir.path().join("nao-existe").join("b.db");
+    assert!(s.backup(&missing_dir).is_err());
+    s.restore(&backup_path).unwrap();
+    assert_eq!(s.registrations().unwrap().len(), 5);
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".sisu-tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+
     s.destroy().unwrap();
     assert!(!db_path.exists());
     // Reabrir cria um banco vazio.
@@ -842,4 +889,102 @@ fn reads_the_go_version_sample_file() {
             .quota
             .starts_with("com deficiência ou filhos de policiais militares; bombeiros")
     );
+}
+
+/// Reescreve classificação e nota de alguns alunos de um CSV de teste.
+fn rewrite_ranks(file: &str, changes: &[(&str, &str, &str)]) -> String {
+    let text = std::fs::read_to_string(data(file)).unwrap();
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+    let col = |name: &str| header.iter().position(|h| *h == name).unwrap();
+    let (name_col, score_col, rank_col) = (
+        col("NO_INSCRITO"),
+        col("NU_NOTA_CANDIDATO"),
+        col("NU_CLASSIFICACAO"),
+    );
+    let mut out = vec![header.join(",")];
+    for line in lines {
+        let mut cells: Vec<String> = line.split(';').map(str::to_owned).collect();
+        if let Some((_, rank, score)) = changes.iter().find(|c| c.0 == cells[name_col]) {
+            cells[rank_col] = (*rank).to_owned();
+            cells[score_col] = (*score).to_owned();
+        }
+        out.push(cells.join(";"));
+    }
+    out.join("\n") + "\n"
+}
+
+/// Quem pode subir: os aprovados vêm antes da lista de espera, porque as
+/// classificações das duas listas não se comparam.
+#[test]
+fn promotion_lists_approved_before_waitlist() {
+    let dir = tempfile::tempdir().unwrap();
+    let waitlist = rewrite_ranks(
+        "waitlist_promotion.csv",
+        &[
+            ("Aluno 05", "1", "690.0"),
+            ("Aluno 06", "2", "680.0"),
+            ("Aluno 07", "3", "670.0"),
+            ("Aluno 08", "4", "660.0"),
+        ],
+    );
+    std::fs::write(dir.path().join("w.csv"), waitlist).unwrap();
+    let mut s = Sisu::open_in_memory().unwrap();
+    s.load_selection(
+        SelectionKind::Approved,
+        2026,
+        &data("approved_promotion.csv"),
+    )
+    .unwrap();
+    s.load_selection(SelectionKind::Waitlist, 2026, &dir.path().join("w.csv"))
+        .unwrap();
+
+    let call = first_call(&s);
+    for (name, outcome) in [
+        ("Aluno 01", Outcome::Absent),
+        ("Aluno 02", Outcome::Enrolled),
+        ("Aluno 03", Outcome::Enrolled),
+        ("Aluno 04", Outcome::Absent),
+    ] {
+        set(&mut s, call, name, EntryKind::Initial, outcome).unwrap();
+    }
+    s.close_call(call).unwrap();
+
+    // A espera ocupa uma vaga em cada semestre: Aluno 05 no 1º, Aluno 06 no 2º.
+    let call2 = s.create_call().unwrap().id;
+    assert_eq!(reg(&s, "Aluno 05").semester(), Some(1));
+    assert_eq!(reg(&s, "Aluno 06").semester(), Some(2));
+    set(
+        &mut s,
+        call2,
+        "Aluno 05",
+        EntryKind::Waitlist,
+        Outcome::Absent,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call2,
+        "Aluno 06",
+        EntryKind::Waitlist,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+
+    // Aluno 06 é o 2º da espera e Aluno 03 o 3º dos aprovados: o aprovado vem primeiro.
+    let options = s.promotion_options(call2).unwrap();
+    let eligible: Vec<&str> = options[0]
+        .eligible
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
+    assert_eq!(eligible, ["Aluno 03", "Aluno 06"]);
+    // A lista de presença do 2º semestre segue a mesma ordem.
+    let enrolled: Vec<String> = s
+        .enrolled(TimeSlot::Morning, 2)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.candidate.name)
+        .collect();
+    assert_eq!(enrolled, ["Aluno 03", "Aluno 06"]);
 }

@@ -81,7 +81,7 @@ pub fn render(app: &mut SisuApp, _window: &mut Window, cx: &mut Context<SisuApp>
                 let reason = if open.is_some() {
                     "Feche a chamada aberta antes de fechar o semestre.".to_string()
                 } else if number == 1 {
-                    "Fechar o 1º semestre guarda a lista de espera para o 2º.".to_string()
+                    "Fechar o 1º semestre manda a lista de espera só para o 2º, e ninguém mais sobe do 2º para o 1º.".to_string()
                 } else {
                     "As próximas chamadas não convocam mais para este semestre.".to_string()
                 };
@@ -366,8 +366,8 @@ fn preview_body(plan: &CallPlan, cx: &App) -> Div {
         body = body.child(ui::note(
             format!(
                 "{} do 2º semestre {} subir para vagas do 1º que esta chamada vai preencher com a lista de espera. \
-                 Para guardar essas vagas, cancele, ofereça o adiantamento na chamada atual ou feche o 1º semestre \
-                 (aí a lista de espera vai só para o 2º).",
+                 Para oferecer essas vagas a eles antes, cancele, reabra a última chamada em Chamadas e convide-os \
+                 por lá. Depois que esta chamada for criada, a anterior não pode mais ser reaberta.",
                 ui::plural(promotable, "aluno", "alunos"),
                 if promotable == 1 { "ainda poderia" } else { "ainda poderiam" }
             ),

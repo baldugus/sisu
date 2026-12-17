@@ -21,10 +21,10 @@ cargo test -p sisu-core --test admission_cycle    # integration tests only
 cargo test -p sisu-core promotion                 # tests whose name matches
 cargo run -p sisu-app                             # run the app
 cargo run -p sisu-app -- -d /tmp/x.db -l debug    # other database, debug log
-cargo run -p sisu-core --example demo -- /tmp/demo.db [importado|chamada|espera]
+cargo run -p sisu-core --example demo -- /tmp/demo.db [importado|chamada|espera|previa]
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt `--check`, clippy with `-D warnings` and tests. On Linux the GUI crate needs the system packages listed in `README.md` even to compile.
+CI (`.github/workflows/ci.yml`) runs fmt `--check`, clippy with `-D warnings` and tests on Linux, and tests plus a release build and the NSIS installer (`build/windows/installer/sisu.nsi`) on Windows. On Linux the GUI crate needs the system packages listed in `README.md` even to compile. The toolchain is pinned in `rust-toolchain.toml` (1.100; gpui-macros needs it).
 
 App flags: `-d/--db-file`, `-o/--log-file`, `-l/--log-level`. Defaults: `<config>/sisu/sisu2.db` and `<config>/sisu/sisu.log`.
 
@@ -65,7 +65,8 @@ crates/sisu-app/
 
 ### Data model
 
-- **Selection**: one per list (`approved`, `waitlist`), imported from one SiSU CSV each. Importing the approved list creates the 1st call; registrations with `ranking <= seats/2` go to the 1st semester, the rest to the 2nd. Odd seat counts are rejected (`OddSeatsCount`).
+- **Selection**: one per list (`approved`, `waitlist`), imported from one SiSU CSV each. Importing the approved list creates the 1st call; registrations with `ranking <= seats/2` go to the 1st semester, the rest to the 2nd. Odd seat counts are rejected (`OddSeatsCount`), so are approved rows without a ranking (`LineMapping` on `NU_CLASSIFICACAO`) and a course with more approved than seats in a semester (`TooManyApproved`).
+- **List order** (`model::list_order`): approved before waitlist, because the two lists' rankings are separate scales; inside each list, call order. Used for who can move up, call entries, attendance lists and call-list PDFs.
 - **Candidate**: a person, reused by CPF (the same person can appear in both lists).
 - **Course**: time slot × quota, with seats for the year (half per semester).
 - **Call**: numbered; at most one open (`calling`) at a time (partial unique index).
@@ -79,7 +80,7 @@ crates/sisu-app/
 2. In an open call the operator records *Matriculou* / *Faltou* per row or in bulk.
 3. When a course has a free 1st-semester seat (an absence, a withdrawn invitation), the operator can invite an enrolled 2nd-semester student of the same course to move up (`offer_promotion`), suggested in ranking order. *Aceitou* moves the student to the 1st semester and frees the 2nd-semester seat; *Recusou* is final for that student. An invitation can be withdrawn.
 4. A call closes only when nothing is pending.
-5. A new call (`preview_call` / `create_call`) fills the free seats of the open semesters from the waitlist, 1st semester first, in call order. Closing the 1st semester reserves the waitlist for the 2nd; the preview warns when a course still has 2nd-semester students who could move up before the waitlist is used.
+5. A new call (`preview_call` / `create_call`) fills the free seats of the open semesters from the waitlist, 1st semester first, in call order. Closing the 1st semester sends the waitlist only to the 2nd and blocks moving up (`offer_promotion` refuses). The preview warns when a course still has 2nd-semester students who could move up; the way to offer them the seats first is to cancel, reopen the last call and invite there, because once a newer call exists the older one can't be reopened.
 6. Semesters close and reopen independently while no call is open.
 
 ### Legacy databases

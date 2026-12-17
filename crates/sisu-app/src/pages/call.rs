@@ -15,7 +15,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use sisu_core::{
-    CallEntryDetail, CallStatus, Course, EntryKind, Outcome, PromotionOptions, TimeSlot,
+    CallEntryDetail, CallStatus, Course, EntryKind, Outcome, PromotionOptions, SelectionKind,
+    TimeSlot,
 };
 
 use crate::app::{Page, SisuApp, small_button};
@@ -720,8 +721,15 @@ fn open_promotion(
                     .py_1()
                     .rounded_md()
                     .when(i == 0, |d| d.bg(cx.theme().accent))
-                    .child(div().w(px(48.)).text_sm().child(format!("{}º", r.ranking)))
+                    .child(div().w(px(48.)).text_sm().child(if r.ranking > 0 {
+                        format!("{}º", r.ranking)
+                    } else {
+                        "—".to_string()
+                    }))
                     .child(div().flex_1().text_sm().child(name.clone()))
+                    .when(r.selection_kind == SelectionKind::Waitlist, |d| {
+                        d.child(ui::muted("lista de espera", cx).text_xs())
+                    })
                     .when(i == 0, |d| d.child(ui::muted("sugerido", cx).text_xs()))
                     .child(
                         Button::new(("invite", i))
@@ -749,7 +757,8 @@ fn open_promotion(
                     .flex_col()
                     .gap_3()
                     .child(div().text_sm().child(format!(
-                        "{} no 1º semestre. Convide um aluno matriculado no 2º semestre do mesmo curso, em ordem de classificação. \
+                        "{} no 1º semestre. Convide um aluno matriculado no 2º semestre do mesmo curso, na ordem sugerida \
+                         (aprovados primeiro, depois a lista de espera, cada um pela classificação). \
                          Se aceitar, a vaga dele no 2º semestre vai para a lista de espera na próxima chamada; se recusar, \
                          não é convidado de novo.",
                         ui::plural(options.vacancies, "vaga livre", "vagas livres")
