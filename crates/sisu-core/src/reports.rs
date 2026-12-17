@@ -48,32 +48,64 @@ fn title_row(quota: &str) -> Row {
     Row::text(20.0, Text::new(quota).bold().center().top(10.0))
 }
 
-/// Inscrições de uma chamada, num turno e semestre, agrupadas por cota. Os
-/// convites de adiantamento recusados não entram.
-fn call_groups(
+/// Um bloco de uma lista da chamada: as convocações de uma cota, ou os alunos
+/// do 2º semestre dessa cota convidados a antecipar para o 1º.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallListGroup {
+    pub course: Course,
+    /// Convites para subir do 2º semestre (bloco próprio, depois das
+    /// convocações, para não se misturar à ordem da lista de espera).
+    pub invited: bool,
+    pub registrations: Vec<Registration>,
+}
+
+impl CallListGroup {
+    pub fn title(&self) -> String {
+        if self.invited {
+            format!(
+                "{}: alunos do 2º semestre convidados a antecipar",
+                self.course.quota
+            )
+        } else {
+            self.course.quota.clone()
+        }
+    }
+}
+
+/// Inscrições de uma chamada, num turno e semestre, agrupadas por cota. Em
+/// cada cota vêm primeiro as convocações (aprovados ou lista de espera) e
+/// depois, num bloco separado, os convites para subir do 2º semestre. Os
+/// convites recusados não entram.
+pub fn call_list_groups(
     sisu: &Sisu,
     call_id: i64,
     slot: TimeSlot,
     semester: i64,
-) -> Result<Vec<(Course, Vec<Registration>)>> {
+) -> Result<Vec<CallListGroup>> {
     let entries = sisu.call_entries(call_id)?;
-    let mut groups: Vec<(Course, Vec<Registration>)> = Vec::new();
+    let mut groups = Vec::new();
     for course in sisu.courses()?.into_iter().filter(|c| c.time_slot == slot) {
-        let mut regs: Vec<Registration> = entries
-            .iter()
-            .filter(|e| {
-                e.entry.semester == semester
-                    && e.registration.course.id == course.id
-                    && !(e.entry.kind == EntryKind::Promotion
-                        && e.entry.outcome == Outcome::Declined)
-            })
-            .map(|e| e.registration.clone())
-            .collect();
-        if regs.is_empty() {
-            continue;
+        for invited in [false, true] {
+            let mut regs: Vec<Registration> = entries
+                .iter()
+                .filter(|e| {
+                    e.entry.semester == semester
+                        && e.registration.course.id == course.id
+                        && (e.entry.kind == EntryKind::Promotion) == invited
+                        && e.entry.outcome != Outcome::Declined
+                })
+                .map(|e| e.registration.clone())
+                .collect();
+            if regs.is_empty() {
+                continue;
+            }
+            regs.sort_by(list_order);
+            groups.push(CallListGroup {
+                course: course.clone(),
+                invited,
+                registrations: regs,
+            });
         }
-        regs.sort_by(list_order);
-        groups.push((course, regs));
     }
     Ok(groups)
 }
@@ -159,11 +191,11 @@ pub fn call_list_document(
         ),
     };
 
-    let blocks = call_groups(sisu, call_id, slot, semester)?
+    let blocks = call_list_groups(sisu, call_id, slot, semester)?
         .into_iter()
-        .map(|(course, regs)| {
-            let mut rows = vec![title_row(&course.quota), list_header.clone()];
-            for (i, r) in regs.iter().enumerate() {
+        .map(|group| {
+            let mut rows = vec![title_row(&group.title()), list_header.clone()];
+            for (i, r) in group.registrations.iter().enumerate() {
                 let order = Text::new((i + 1).to_string());
                 let name = Text::new(r.candidate.name.clone());
                 let score = Text::new(r.composite_score.to_string());

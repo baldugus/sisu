@@ -1080,3 +1080,79 @@ fn next_call_offers_first_semester_seats_to_second_semester_first() {
     assert_eq!(names(&c.waitlist1), ["Aluno 05"]);
     assert_eq!(names(&c.waitlist2), ["Aluno 06"]);
 }
+
+/// As listas da chamada põem os convidados do 2º num bloco próprio, depois da
+/// lista de espera da cota, para não se misturarem à ordem dela. Retirar um
+/// convite não é recusa: o aluno é convidado de novo na chamada seguinte.
+#[test]
+fn call_lists_keep_second_semester_invitees_apart() {
+    let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
+    let call = first_call(&s);
+    for (name, outcome) in [
+        ("Aluno 01", Outcome::Absent),
+        ("Aluno 02", Outcome::Absent),
+        ("Aluno 03", Outcome::Enrolled),
+        ("Aluno 04", Outcome::Absent),
+    ] {
+        set(&mut s, call, name, EntryKind::Initial, outcome).unwrap();
+    }
+    s.close_call(call).unwrap();
+    // 1º: duas vagas, uma para o Aluno 03 (convite) e outra para a espera.
+    let call2 = s.create_call().unwrap().id;
+
+    let names = |g: &reports::CallListGroup| {
+        g.registrations
+            .iter()
+            .map(|r| r.candidate.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let groups = reports::call_list_groups(&s, call2, TimeSlot::Morning, 1).unwrap();
+    assert_eq!(groups.len(), 2);
+    assert!(!groups[0].invited);
+    assert_eq!(names(&groups[0]), ["Aluno 05"]);
+    assert!(groups[1].invited);
+    assert_eq!(names(&groups[1]), ["Aluno 03"]);
+    assert!(groups[1].title().contains("convidados a antecipar"));
+
+    // O PDF do site segue os mesmos blocos: a ordem da espera começa em 1.
+    let doc =
+        reports::call_list_document(&s, CallList::Website, call2, TimeSlot::Morning, 1).unwrap();
+    assert_eq!(
+        doc.header[1].cols[0].1.text,
+        "LISTA DE ESPERA 1 - 2026 - 1o. Semestre"
+    );
+    assert_eq!(doc.blocks.len(), 2);
+    assert_eq!(doc.blocks[0].rows[2].cols[0].1.text, "1");
+    assert_eq!(doc.blocks[0].rows[2].cols[1].1.text, "Aluno 05");
+    assert!(
+        doc.blocks[1].rows[0].cols[0]
+            .1
+            .text
+            .contains("convidados a antecipar")
+    );
+    assert_eq!(doc.blocks[1].rows[2].cols[1].1.text, "Aluno 03");
+    // O 2º semestre só tem a espera.
+    let s2 = reports::call_list_groups(&s, call2, TimeSlot::Morning, 2).unwrap();
+    assert_eq!(s2.len(), 1);
+    assert_eq!(names(&s2[0]), ["Aluno 06"]);
+
+    // Retirado, o convite sai da lista.
+    let a3 = reg_id(&s, "Aluno 03");
+    s.withdraw_promotion(call2, a3).unwrap();
+    let groups = reports::call_list_groups(&s, call2, TimeSlot::Morning, 1).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert!(!groups[0].invited);
+
+    // E o aluno volta a ser convidado na próxima chamada.
+    for name in ["Aluno 05", "Aluno 06"] {
+        set(&mut s, call2, name, EntryKind::Waitlist, Outcome::Enrolled).unwrap();
+    }
+    s.close_call(call2).unwrap();
+    let plan = s.preview_call().unwrap();
+    let invited: Vec<&str> = plan.courses[0]
+        .promotions
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
+    assert_eq!(invited, ["Aluno 03"]);
+}

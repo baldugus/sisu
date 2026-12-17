@@ -653,7 +653,7 @@ fn render_row(
                     buttons = buttons.child(
                         small_button(("withdraw", ix), "Retirar")
                             .ghost()
-                            .tooltip("Retira o convite: a vaga volta a ficar livre.")
+                            .tooltip("Retira o convite: a vaga do 1º volta a ficar livre e o aluno é convidado de novo na próxima chamada. Se ele não quer subir, marque Recusou.")
                             .on_click(cx.listener(move |app, _, window, cx| {
                                 app.run(window, cx, "Convite retirado.".to_string(), |s| {
                                     s.withdraw_promotion(call_id, rid)

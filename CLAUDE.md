@@ -67,6 +67,7 @@ crates/sisu-app/
 
 - **Selection**: one per list (`approved`, `waitlist`), imported from one SiSU CSV each. Importing the approved list creates the 1st call; registrations with `ranking <= seats/2` go to the 1st semester, the rest to the 2nd. Odd seat counts are rejected (`OddSeatsCount`), so are approved rows without a ranking (`LineMapping` on `NU_CLASSIFICACAO`) and a course with more approved than seats in a semester (`TooManyApproved`).
 - **List order** (`model::list_order`): approved before waitlist, because the two lists' rankings are separate scales; inside each list, call order. Used for who can move up, call entries, attendance lists and call-list PDFs.
+- **Call lists** (`reports::call_list_groups`): per quota, the call's convocations first, then 2nd-semester students invited to move up in a separate block with its own title and numbering, so the public list never puts invitees inside the waitlist order. Declined invitations are left out.
 - **Candidate**: a person, reused by CPF (the same person can appear in both lists).
 - **Course**: time slot × quota, with seats for the year (half per semester).
 - **Call**: numbered; at most one open (`calling`) at a time (partial unique index).
