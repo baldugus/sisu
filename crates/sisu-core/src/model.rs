@@ -518,27 +518,25 @@ pub struct CallPlan {
 }
 
 impl CallPlan {
+    /// Convocados da lista de espera para o semestre.
     pub fn waitlist(&self, semester: i64) -> usize {
         self.courses.iter().map(|c| c.called(semester).len()).sum()
     }
 
+    /// Convites para alunos do 2º subirem para vagas do 1º.
+    pub fn promotions(&self) -> usize {
+        self.courses.iter().map(|c| c.promotions.len()).sum()
+    }
+
+    /// Todos os que a chamada convoca ou convida.
     pub fn total(&self) -> usize {
-        self.waitlist(1) + self.waitlist(2)
+        self.promotions() + self.waitlist(1) + self.waitlist(2)
     }
 
     pub fn vacancies(&self) -> i64 {
         self.courses
             .iter()
             .map(|c| c.vacancies[0] + c.vacancies[1])
-            .sum()
-    }
-
-    /// Alunos do 2º semestre que poderiam subir para vagas do 1º que a lista
-    /// de espera vai ocupar nesta chamada (aviso na prévia).
-    pub fn promotable_before_waitlist(&self) -> i64 {
-        self.courses
-            .iter()
-            .map(|c| (c.promotable as usize).min(c.waitlist1.len()) as i64)
             .sum()
     }
 }
@@ -548,10 +546,11 @@ pub struct CoursePlan {
     pub course: Course,
     /// Vagas livres por semestre (0 quando o semestre está fechado).
     pub vacancies: [i64; 2],
+    /// Alunos do 2º semestre convidados a subir para vagas do 1º. Vêm antes
+    /// da lista de espera.
+    pub promotions: Vec<Registration>,
     pub waitlist1: Vec<Registration>,
     pub waitlist2: Vec<Registration>,
-    /// Quantos alunos do 2º semestre deste curso poderiam subir.
-    pub promotable: i64,
 }
 
 impl CoursePlan {

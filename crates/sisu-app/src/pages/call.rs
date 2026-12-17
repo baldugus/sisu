@@ -483,7 +483,7 @@ pub fn render(
         ));
     } else if semester == 2 && is_open {
         info = Some(ui::muted(
-            "Alunos matriculados aqui podem ser convidados a subir quando sobrar vaga no 1º semestre do mesmo curso.",
+            "Quando sobra vaga no 1º semestre do mesmo curso, a próxima chamada convida quem está matriculado aqui a subir, antes da lista de espera. Durante a chamada, dá para convidar também pelo botão de subir.",
             cx,
         ));
     }

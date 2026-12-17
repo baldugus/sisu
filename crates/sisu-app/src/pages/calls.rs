@@ -340,15 +340,16 @@ pub fn open_preview(app: &mut SisuApp, window: &mut Window, cx: &mut Context<Sis
 
 fn preview_body(plan: &CallPlan, cx: &App) -> Div {
     let mut body = div().flex().flex_col().gap_3();
+    let promotions = plan.promotions();
     let w1 = plan.waitlist(1);
     let w2 = plan.waitlist(2);
     body = body.child(
         div()
             .flex()
             .gap_6()
-            .child(ui::stat("da lista de espera", plan.total().to_string(), cx))
-            .child(ui::stat("para o 1º semestre", w1.to_string(), cx))
-            .child(ui::stat("para o 2º semestre", w2.to_string(), cx)),
+            .child(ui::stat("convites para subir", promotions.to_string(), cx))
+            .child(ui::stat("da espera no 1º", w1.to_string(), cx))
+            .child(ui::stat("da espera no 2º", w2.to_string(), cx)),
     );
     for s in &plan.semesters {
         if let Some(n) = s.closed_after_call {
@@ -361,22 +362,17 @@ fn preview_body(plan: &CallPlan, cx: &App) -> Div {
             ));
         }
     }
-    let promotable = plan.promotable_before_waitlist();
-    if promotable > 0 {
-        body = body.child(ui::note(
-            format!(
-                "{} do 2º semestre {} subir para vagas do 1º que esta chamada vai preencher com a lista de espera. \
-                 Para oferecer essas vagas a eles antes, cancele, reabra a última chamada em Chamadas e convide-os \
-                 por lá. Depois que esta chamada for criada, a anterior não pode mais ser reaberta.",
-                ui::plural(promotable, "aluno", "alunos"),
-                if promotable == 1 { "ainda poderia" } else { "ainda poderiam" }
-            ),
+    if promotions > 0 {
+        body = body.child(ui::muted(
+            "As vagas livres do 1º semestre vão primeiro para quem está matriculado no 2º. \
+             O convite reserva a vaga até o aluno responder; quem recusa não é convidado de novo, \
+             e a vaga volta para a próxima chamada.",
             cx,
         ));
     }
     if plan.total() == 0 {
         body = body.child(ui::note(
-            "Ninguém seria convocado: não há vagas abertas com candidatos na lista de espera.",
+            "Ninguém seria convocado: não há vagas abertas com alunos do 2º para subir nem candidatos na lista de espera.",
             cx,
         ));
     }
@@ -401,13 +397,21 @@ fn preview_body(plan: &CallPlan, cx: &App) -> Div {
         .filter(|(_, c)| c.vacancies.iter().any(|v| *v > 0))
     {
         let mut names = Vec::new();
+        for r in &c.promotions {
+            names.push(format!("1º: {} (sobe do 2º)", r.display_name()));
+        }
         for (sem, list) in [(1, &c.waitlist1), (2, &c.waitlist2)] {
             for r in list.iter() {
-                names.push(format!("{}º: {} ({}º)", sem, r.display_name(), r.ranking));
+                let rank = if r.ranking > 0 {
+                    format!("{}º da espera", r.ranking)
+                } else {
+                    "espera, sem classificação".to_string()
+                };
+                names.push(format!("{}º: {} ({rank})", sem, r.display_name()));
             }
         }
         if names.is_empty() {
-            names.push("ninguém na lista de espera".to_string());
+            names.push("ninguém para convocar".to_string());
         }
         table = table.child(
             div()

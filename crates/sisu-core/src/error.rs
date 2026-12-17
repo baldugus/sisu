@@ -76,7 +76,9 @@ pub enum Error {
     InvalidOutcome,
     #[error("Não é possível criar nova chamada enquanto outra está aberta.")]
     OpenCallExists,
-    #[error("Não há candidatos para convocar: ninguém na lista de espera para as vagas abertas.")]
+    #[error(
+        "Não há candidatos para convocar: ninguém do 2º semestre para subir nem na lista de espera para as vagas abertas."
+    )]
     NoCandidatesToCall,
     #[error("Os dois semestres estão fechados.")]
     AllSemestersClosed,

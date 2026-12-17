@@ -395,10 +395,10 @@ fn declined_promotions_let_waitlist_fill_first_semester() {
             .collect::<Vec<_>>(),
         ["Aluno 05"]
     );
-    assert_eq!(c.promotable, 0);
+    assert!(c.promotions.is_empty());
 }
 
-/// Fechar o 1º semestre guarda as vagas: a lista de espera só vai para o 2º.
+/// Fechar o 1º semestre: ninguém sobe e a lista de espera só vai para o 2º.
 #[test]
 fn closed_first_semester_sends_waitlist_only_to_second() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
@@ -436,8 +436,7 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
     )
     .unwrap();
 
-    // Sem fechar, a espera preencheria o 1º primeiro e o aviso mostra que
-    // alguém do 2º poderia subir.
+    // Sem fechar, a vaga do 1º iria primeiro para o aluno do 2º.
     assert!(matches!(
         s.close_semester(1),
         Err(Error::CannotCloseSemesterWithOpenCall)
@@ -445,7 +444,13 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
     s.close_call(call).unwrap();
     let plan = s.preview_call().unwrap();
     assert_eq!(plan.courses[0].vacancies, [1, 1]);
-    assert_eq!(plan.promotable_before_waitlist(), 1);
+    let invited: Vec<&str> = plan.courses[0]
+        .promotions
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
+    assert_eq!(invited, ["Aluno 04"]);
+    assert_eq!(plan.waitlist(1), 0);
 
     s.close_semester(1).unwrap();
     let plan = s.preview_call().unwrap();
@@ -471,7 +476,7 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
 }
 
 #[test]
-fn promotion_in_later_call_and_withdraw() {
+fn next_call_invites_second_semester_and_withdraw() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
     let ids: Vec<(i64, EntryKind)> = s
@@ -495,17 +500,17 @@ fn promotion_in_later_call_and_withdraw() {
     .unwrap();
     s.close_call(call).unwrap();
 
+    // A vaga do 1º vai primeiro para o aluno do 2º mais bem classificado; a
+    // lista de espera não é convocada.
     let call2 = s.create_call().unwrap();
-    assert_eq!(reg(&s, "Aluno 05").semester(), Some(1));
-    set(
-        &mut s,
-        call2.id,
-        "Aluno 05",
-        EntryKind::Waitlist,
-        Outcome::Absent,
-    )
-    .unwrap();
-    // Na chamada 2, o aluno do 2º (matriculado na chamada 1) pode subir.
+    let a3 = reg_id(&s, "Aluno 03");
+    assert_eq!(
+        s.registration(a3).unwrap().history.last().unwrap().kind,
+        EntryKind::Promotion
+    );
+    assert_eq!(reg(&s, "Aluno 05").status(), RegistrationStatus::Waitlisted);
+    // Desfazer o convite libera a vaga, e o operador pode convidar outro.
+    s.withdraw_promotion(call2.id, a3).unwrap();
     let a4 = reg_id(&s, "Aluno 04");
     s.offer_promotion(call2.id, a4).unwrap();
     s.set_outcome(call2.id, a4, EntryKind::Promotion, Outcome::Enrolled)
@@ -516,7 +521,7 @@ fn promotion_in_later_call_and_withdraw() {
     // Excluir a chamada desfaz tudo o que ela fez.
     s.offer_promotion(call2.id, a4).unwrap();
     s.delete_call(call2.id).unwrap();
-    assert_eq!(reg(&s, "Aluno 05").status(), RegistrationStatus::Waitlisted);
+    assert_eq!(s.registration(a3).unwrap().history.len(), 1);
     assert_eq!(s.registration(a4).unwrap().history.len(), 1);
 }
 
@@ -585,8 +590,8 @@ fn call_guards() {
     set(
         &mut s,
         call2.id,
-        "Aluno 05",
-        EntryKind::Waitlist,
+        "Aluno 03",
+        EntryKind::Promotion,
         Outcome::Enrolled,
     )
     .unwrap();
@@ -626,8 +631,17 @@ fn no_candidates_to_call() {
         Outcome::Absent,
     )
     .unwrap();
-    for n in ["Aluno 02", "Aluno 03", "Aluno 04"] {
-        set(&mut s, call, n, EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 02",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    // Ninguém matriculado no 2º para subir e ninguém na lista de espera.
+    for n in ["Aluno 03", "Aluno 04"] {
+        set(&mut s, call, n, EntryKind::Initial, Outcome::Absent).unwrap();
     }
     s.close_call(call).unwrap();
     assert!(matches!(s.create_call(), Err(Error::NoCandidatesToCall)));
@@ -694,10 +708,15 @@ fn waitlist_cannot_be_deleted_after_being_called() {
         Outcome::Absent,
     )
     .unwrap();
-    for n in ["Aluno 02", "Aluno 03", "Aluno 04"] {
-        set(&mut s, call, n, EntryKind::Initial, Outcome::Enrolled).unwrap();
+    for (n, outcome) in [
+        ("Aluno 02", Outcome::Enrolled),
+        ("Aluno 03", Outcome::Absent),
+        ("Aluno 04", Outcome::Enrolled),
+    ] {
+        set(&mut s, call, n, EntryKind::Initial, outcome).unwrap();
     }
     s.close_call(call).unwrap();
+    // Aluno 04 é convidado a subir; a vaga do 2º vai para a lista de espera.
     s.create_call().unwrap();
     assert!(matches!(
         s.delete_selection(SelectionKind::Waitlist),
@@ -950,35 +969,28 @@ fn promotion_lists_approved_before_waitlist() {
     }
     s.close_call(call).unwrap();
 
-    // A espera ocupa uma vaga em cada semestre: Aluno 05 no 1º, Aluno 06 no 2º.
+    // A vaga do 1º vai para o Aluno 03 (convite); a do 2º, para o Aluno 05.
     let call2 = s.create_call().unwrap().id;
-    assert_eq!(reg(&s, "Aluno 05").semester(), Some(1));
-    assert_eq!(reg(&s, "Aluno 06").semester(), Some(2));
+    let a3 = reg_id(&s, "Aluno 03");
+    assert_eq!(reg(&s, "Aluno 05").semester(), Some(2));
     set(
         &mut s,
         call2,
         "Aluno 05",
         EntryKind::Waitlist,
-        Outcome::Absent,
-    )
-    .unwrap();
-    set(
-        &mut s,
-        call2,
-        "Aluno 06",
-        EntryKind::Waitlist,
         Outcome::Enrolled,
     )
     .unwrap();
-
-    // Aluno 06 é o 2º da espera e Aluno 03 o 3º dos aprovados: o aprovado vem primeiro.
+    // Sem o convite, os dois do 2º podem subir. Aluno 05 é o 1º da espera e
+    // Aluno 03 o 3º dos aprovados: o aprovado vem primeiro.
+    s.withdraw_promotion(call2, a3).unwrap();
     let options = s.promotion_options(call2).unwrap();
     let eligible: Vec<&str> = options[0]
         .eligible
         .iter()
         .map(|r| r.candidate.name.as_str())
         .collect();
-    assert_eq!(eligible, ["Aluno 03", "Aluno 06"]);
+    assert_eq!(eligible, ["Aluno 03", "Aluno 05"]);
     // A lista de presença do 2º semestre segue a mesma ordem.
     let enrolled: Vec<String> = s
         .enrolled(TimeSlot::Morning, 2)
@@ -986,5 +998,85 @@ fn promotion_lists_approved_before_waitlist() {
         .into_iter()
         .map(|r| r.candidate.name)
         .collect();
-    assert_eq!(enrolled, ["Aluno 03", "Aluno 06"]);
+    assert_eq!(enrolled, ["Aluno 03", "Aluno 05"]);
+    // E a próxima chamada convida na mesma ordem.
+    s.close_call(call2).unwrap();
+    let plan = s.preview_call().unwrap();
+    let invited: Vec<&str> = plan.courses[0]
+        .promotions
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
+    assert_eq!(invited, ["Aluno 03"]);
+}
+
+/// Pedido do Gus (17/12): as vagas livres do 1º semestre vão primeiro, como
+/// convite, a quem está matriculado no 2º; a lista de espera só fica com o
+/// que sobra. Quem recusa não é convidado de novo, e aí a espera preenche o 1º.
+#[test]
+fn next_call_offers_first_semester_seats_to_second_semester_first() {
+    let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
+    let call = first_call(&s);
+    for (name, outcome) in [
+        ("Aluno 01", Outcome::Absent),
+        ("Aluno 02", Outcome::Absent),
+        ("Aluno 03", Outcome::Enrolled),
+        ("Aluno 04", Outcome::Enrolled),
+    ] {
+        set(&mut s, call, name, EntryKind::Initial, outcome).unwrap();
+    }
+    s.close_call(call).unwrap();
+
+    let plan = s.preview_call().unwrap();
+    let c = &plan.courses[0];
+    assert_eq!(c.vacancies, [2, 0]);
+    let invited: Vec<&str> = c
+        .promotions
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
+    assert_eq!(invited, ["Aluno 03", "Aluno 04"]);
+    assert_eq!(plan.waitlist(1), 0);
+    assert_eq!(plan.total(), 2);
+
+    let call2 = s.create_call().unwrap().id;
+    // Os convites reservam as vagas: não dá para convidar mais ninguém.
+    assert!(s.promotion_options(call2).unwrap().is_empty());
+    // Ainda pendentes, impedem fechar a chamada.
+    assert!(matches!(
+        s.close_call(call2),
+        Err(Error::CallHasPendingEntries)
+    ));
+    set(
+        &mut s,
+        call2,
+        "Aluno 03",
+        EntryKind::Promotion,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call2,
+        "Aluno 04",
+        EntryKind::Promotion,
+        Outcome::Declined,
+    )
+    .unwrap();
+    assert_eq!(reg(&s, "Aluno 03").semester(), Some(1));
+    assert_eq!(reg(&s, "Aluno 04").semester(), Some(2));
+    s.close_call(call2).unwrap();
+
+    // Chamada 3: a vaga recusada no 1º e a liberada no 2º vão para a espera.
+    let plan = s.preview_call().unwrap();
+    let c = &plan.courses[0];
+    assert_eq!(c.vacancies, [1, 1]);
+    assert!(c.promotions.is_empty());
+    let names = |list: &[Registration]| {
+        list.iter()
+            .map(|r| r.candidate.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&c.waitlist1), ["Aluno 05"]);
+    assert_eq!(names(&c.waitlist2), ["Aluno 06"]);
 }

@@ -990,7 +990,8 @@ impl Sisu {
             "WHERE s.kind = 'waitlist' AND NOT EXISTS (SELECT 1 FROM call_entries ce WHERE ce.registration_id = r.id)",
             [],
         )?;
-        let promotable = q_promotable(conn)?;
+        // Com o 1º semestre fechado ninguém sobe.
+        let promotable = if open[0] { q_promotable(conn)? } else { vec![] };
         let input: Vec<allocation::Course> = courses
             .iter()
             .map(|c| allocation::Course {
@@ -1006,25 +1007,27 @@ impl Sisu {
                         composite_score: r.composite_score,
                     })
                     .collect(),
+                promotable: promotable
+                    .iter()
+                    .filter(|r| r.course.id == c.id)
+                    .map(|r| r.id)
+                    .collect(),
             })
             .collect();
-        let by_id: HashMap<i64, &Registration> = waitlist.iter().map(|r| (r.id, r)).collect();
+        let by_id: HashMap<i64, &Registration> = waitlist
+            .iter()
+            .chain(&promotable)
+            .map(|r| (r.id, r))
+            .collect();
         let pick = |ids: &[i64]| ids.iter().map(|id| by_id[id].clone()).collect::<Vec<_>>();
         let results = allocation::plan(open, &input);
         let courses = courses
             .into_iter()
             .zip(results)
             .map(|(course, r)| CoursePlan {
-                promotable: if open[0] {
-                    promotable
-                        .iter()
-                        .filter(|p| p.course.id == course.id)
-                        .count() as i64
-                } else {
-                    0
-                },
                 course,
                 vacancies: r.vacancies,
+                promotions: pick(&r.promotions),
                 waitlist1: pick(&r.waitlist[0]),
                 waitlist2: pick(&r.waitlist[1]),
             })
@@ -1068,6 +1071,14 @@ impl Sisu {
         )?;
         let call_id = tx.last_insert_rowid();
         for course in &plan.courses {
+            // Convites para subir antes da lista de espera.
+            for reg in &course.promotions {
+                tx.execute(
+                    "INSERT INTO call_entries (call_id, registration_id, kind, semester, outcome)
+                     VALUES (?1, ?2, 'promotion', 1, 'pending')",
+                    params![call_id, reg.id],
+                )?;
+            }
             for semester in 1..=2 {
                 for reg in course.called(semester) {
                     tx.execute(
