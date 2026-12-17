@@ -820,3 +820,26 @@ fn same_person_in_both_lists_is_one_candidate() {
         1
     );
 }
+
+/// O arquivo de exemplo da versão em Go (cabeçalho com vírgulas, linhas
+/// terminadas só em `\r`, BOM e campos entre aspas com `;`) continua sendo lido.
+#[test]
+fn reads_the_go_version_sample_file() {
+    let parsed = sisu_core::csv_import::parse_file(
+        &data("go_mock_data_mini.csv"),
+        SelectionKind::Approved,
+        2026,
+    )
+    .unwrap();
+    assert_eq!(parsed.registrations.len(), 4);
+    let first = &parsed.registrations[0];
+    assert_eq!(first.candidate.name, "Crysta Radborn");
+    assert_eq!(first.candidate.cpf, "72503459660");
+    assert_eq!(parsed.institution, "FAETERJ-Rio");
+    assert_eq!(parsed.degree, "ANÁLISE E DESENVOLVIMENTO DE SISTEMAS");
+    assert!(
+        first
+            .quota
+            .starts_with("com deficiência ou filhos de policiais militares; bombeiros")
+    );
+}
