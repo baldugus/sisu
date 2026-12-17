@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/sisu-core", "crates/sisu-app"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.92"
+
+[workspace.dependencies]
+sisu-core = { path = "crates/sisu-core" }

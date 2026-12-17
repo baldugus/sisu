@@ -6,3 +6,4 @@ tmp
 !/database/migrations/*.sqlite
 .golangci.yml
 mise.toml
+/target
