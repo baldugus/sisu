@@ -10,6 +10,7 @@ fn main() {
             .set("ProductName", "SISU")
             .set("FileDescription", "SISU")
             .set("CompanyName", "sisu");
-        res.compile().expect("falha ao embutir os recursos do Windows");
+        res.compile()
+            .expect("falha ao embutir os recursos do Windows");
     }
 }
