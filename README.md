@@ -38,6 +38,6 @@ cargo build --release -p sisu-app
 makensis /DVERSION=0.2.0 build\windows\installer\sisu.nsi    # writes target\release\sisu-0.2.0-amd64-installer.exe
 ```
 
-The icon and manifest in `build/windows` are embedded in `sisu.exe` by `crates/sisu-app/build.rs`. CI builds the installer on every pull request and keeps it as a workflow artifact. Uninstalling keeps the database. Because the release build has no console, `sisu --help` prints nothing there; use a debug build to see it.
+The icon in `build/windows` is embedded in `sisu.exe` by `crates/sisu-app/build.rs` (GPUI already embeds the DPI-aware manifest). CI builds the installer on every pull request and keeps it as a workflow artifact. Uninstalling keeps the database. Because the release build has no console, `sisu --help` prints nothing there; use a debug build to see it.
 
 See **`CLAUDE.md`** for architecture notes and **`docs/`** for the testing guide and design backlog.
