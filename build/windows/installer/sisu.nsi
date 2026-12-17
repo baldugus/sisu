@@ -24,6 +24,9 @@ SetCompressor /SOLID lzma
 !define PRODUCT_NAME "SISU"
 !define PRODUCT_EXECUTABLE "sisu.exe"
 !define COMPANY_NAME "sisu"
+; Mesma pasta e chave de desinstalação do app antigo (Go/Wails): este
+; instalador o substitui. O app novo abre sisu2.db, não o banco antigo, então
+; só instale depois que o processo seletivo atual terminar (veja o README).
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${COMPANY_NAME}${PRODUCT_NAME}"
 
 !include "MUI2.nsh"

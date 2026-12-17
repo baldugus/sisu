@@ -31,6 +31,8 @@ The database lives in the user's config directory (`sisu/sisu2.db`). Databases c
 
 ### Windows installer
 
+> **Install only after the current admission cycle ends.** The installer uses the same install folder and uninstall registry key as the old Go/Wails app, so it replaces it. The new app opens a new database file (`sisu2.db`) and does not read the old one, so the current year's data would disappear from view (the old file stays on disk, but the new app doesn't show it).
+
 The release build opens without a console window. To make the installer (needs [NSIS](https://nsis.sourceforge.io/) 3):
 
 ```powershell

@@ -1194,7 +1194,9 @@ impl Sisu {
         let same = ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
             let mut own = db.as_os_str().to_os_string();
             own.push(suffix);
-            if cfg!(windows) {
+            // Windows e macOS costumam usar sistemas de arquivos que não
+            // diferenciam maiúsculas (SISU2.db é o mesmo arquivo que sisu2.db).
+            if cfg!(any(windows, target_os = "macos")) {
                 own.to_string_lossy().to_lowercase()
                     == target.as_os_str().to_string_lossy().to_lowercase()
             } else {
