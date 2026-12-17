@@ -145,7 +145,7 @@ impl EntryKind {
         match self {
             EntryKind::Initial => "Lista de aprovados",
             EntryKind::Waitlist => "Lista de espera",
-            EntryKind::Promotion => "Subiu do 2º semestre",
+            EntryKind::Promotion => "Do 2º semestre",
         }
     }
 }
@@ -302,7 +302,11 @@ impl Course {
     /// Semestre (1 ou 2) de quem tem esta classificação na lista de aprovados:
     /// a primeira metade das vagas vai para o 1º semestre.
     pub fn semester_for_ranking(&self, ranking: i64) -> i64 {
-        if ranking <= self.seats_per_semester() { 1 } else { 2 }
+        if ranking <= self.seats_per_semester() {
+            1
+        } else {
+            2
+        }
     }
 
     pub fn title(&self) -> String {
@@ -387,7 +391,12 @@ impl Registration {
 /// id da inscrição.
 pub fn call_order(a: (i64, Score, i64), b: (i64, Score, i64)) -> std::cmp::Ordering {
     let key = |(ranking, score, id): (i64, Score, i64)| {
-        (ranking == 0, if ranking == 0 { 0 } else { ranking }, std::cmp::Reverse(score), id)
+        (
+            ranking == 0,
+            if ranking == 0 { 0 } else { ranking },
+            std::cmp::Reverse(score),
+            id,
+        )
     };
     key(a).cmp(&key(b))
 }
@@ -506,7 +515,10 @@ impl CallPlan {
     }
 
     pub fn vacancies(&self) -> i64 {
-        self.courses.iter().map(|c| c.vacancies[0] + c.vacancies[1]).sum()
+        self.courses
+            .iter()
+            .map(|c| c.vacancies[0] + c.vacancies[1])
+            .sum()
     }
 
     /// Alunos do 2º semestre que poderiam subir para vagas do 1º que a lista
@@ -532,7 +544,11 @@ pub struct CoursePlan {
 
 impl CoursePlan {
     pub fn called(&self, semester: i64) -> &[Registration] {
-        if semester == 1 { &self.waitlist1 } else { &self.waitlist2 }
+        if semester == 1 {
+            &self.waitlist1
+        } else {
+            &self.waitlist2
+        }
     }
 }
 

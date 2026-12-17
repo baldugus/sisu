@@ -26,8 +26,14 @@ pub enum Error {
     #[error("O arquivo não tem nenhuma inscrição.")]
     NoRegistrationsFound,
     #[error("Linha {line} do arquivo CSV: o campo {field} é inválido ({reason}).")]
-    LineMapping { line: usize, field: &'static str, reason: String },
-    #[error("Linha {line} do arquivo CSV: o número total de vagas ({count}) deve ser par para divisão entre semestres.")]
+    LineMapping {
+        line: usize,
+        field: &'static str,
+        reason: String,
+    },
+    #[error(
+        "Linha {line} do arquivo CSV: o número total de vagas ({count}) deve ser par para divisão entre semestres."
+    )]
     OddSeatsCount { line: usize, count: i64 },
 
     // Seleções
@@ -35,7 +41,9 @@ pub enum Error {
     SelectionNotFound,
     #[error("Não é possível excluir a lista de aprovados enquanto a lista de espera existir.")]
     CannotDeleteApprovedWithWaitlist,
-    #[error("Não é possível excluir a seleção depois que a chamada já recebeu matrículas, faltas ou adiantamentos.")]
+    #[error(
+        "Não é possível excluir a seleção depois que a chamada já recebeu matrículas, faltas ou adiantamentos."
+    )]
     SelectionHasModifiedEntries,
     #[error("Não é possível excluir a seleção quando existem múltiplas chamadas.")]
     CannotDeleteWithMultipleCalls,
@@ -85,7 +93,9 @@ pub enum Error {
     SemesterAlreadyClosed,
     #[error("O semestre não está fechado.")]
     SemesterNotClosed,
-    #[error("Não é possível reabrir o semestre enquanto existem chamadas criadas depois do fechamento.")]
+    #[error(
+        "Não é possível reabrir o semestre enquanto existem chamadas criadas depois do fechamento."
+    )]
     CannotReopenSemesterWithLaterCalls,
     #[error("Feche a chamada aberta antes de fechar o semestre.")]
     CannotCloseSemesterWithOpenCall,
@@ -95,11 +105,17 @@ pub enum Error {
     NoVacancyToPromote,
     #[error("O 1º semestre está fechado.")]
     FirstSemesterClosed,
-    #[error("Só alunos matriculados no 2º semestre, que nunca recusaram subir, podem ser convidados.")]
+    #[error(
+        "Só alunos matriculados no 2º semestre, que nunca recusaram subir, podem ser convidados."
+    )]
     PromotionNotAllowed,
-    #[error("A vaga deste candidato já foi ocupada. Desfaça um adiantamento ou outra convocação do curso antes.")]
+    #[error(
+        "A vaga deste candidato já foi ocupada. Desfaça um adiantamento ou outra convocação do curso antes."
+    )]
     SeatTaken,
-    #[error("Este aluno tem um convite para subir ao 1º semestre nesta chamada. Desfaça o convite antes de mudar a situação no 2º semestre.")]
+    #[error(
+        "Este aluno tem um convite para subir ao 1º semestre nesta chamada. Desfaça o convite antes de mudar a situação no 2º semestre."
+    )]
     PromotionInProgress,
 
     // Banco de dados

@@ -64,7 +64,11 @@ pub fn plan(open: [bool; 2], courses: &[Course]) -> Vec<Result> {
                     }
                 }
             }
-            Result { course_id: course.id, vacancies, waitlist }
+            Result {
+                course_id: course.id,
+                vacancies,
+                waitlist,
+            }
         })
         .collect()
 }
@@ -74,7 +78,11 @@ mod tests {
     use super::*;
 
     fn cand(id: i64, ranking: i64, score: i64) -> Candidate {
-        Candidate { registration_id: id, ranking, composite_score: Score(score) }
+        Candidate {
+            registration_id: id,
+            ranking,
+            composite_score: Score(score),
+        }
     }
 
     #[test]
@@ -83,7 +91,12 @@ mod tests {
             id: 1,
             seats_per_semester: 2,
             occupied: [1, 0],
-            waitlist: vec![cand(10, 3, 0), cand(11, 1, 0), cand(12, 2, 0), cand(13, 4, 0)],
+            waitlist: vec![
+                cand(10, 3, 0),
+                cand(11, 1, 0),
+                cand(12, 2, 0),
+                cand(13, 4, 0),
+            ],
         };
         let r = &plan([true, true], &[course])[0];
         assert_eq!(r.vacancies, [1, 2]);
@@ -117,7 +130,12 @@ mod tests {
 
     #[test]
     fn over_occupied_course_has_no_vacancies() {
-        let course = Course { id: 1, seats_per_semester: 1, occupied: [3, 0], waitlist: vec![] };
+        let course = Course {
+            id: 1,
+            seats_per_semester: 1,
+            occupied: [3, 0],
+            waitlist: vec![],
+        };
         assert_eq!(plan([true, true], &[course])[0].vacancies, [0, 1]);
     }
 }

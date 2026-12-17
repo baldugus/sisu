@@ -52,7 +52,12 @@ pub fn parse_file(path: &Path, kind: SelectionKind, year: i32) -> Result<ParsedS
     parse_bytes(&bytes, &name, kind, year)
 }
 
-pub fn parse_bytes(bytes: &[u8], name: &str, kind: SelectionKind, year: i32) -> Result<ParsedSelection> {
+pub fn parse_bytes(
+    bytes: &[u8],
+    name: &str,
+    kind: SelectionKind,
+    year: i32,
+) -> Result<ParsedSelection> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     if text.trim().is_empty() {
@@ -82,7 +87,11 @@ pub fn parse_bytes(bytes: &[u8], name: &str, kind: SelectionKind, year: i32) -> 
         if record.iter().all(|f| f.trim().is_empty()) {
             continue;
         }
-        let row = Row { headers: &headers, record: &record, line: i + 1 };
+        let row = Row {
+            headers: &headers,
+            record: &record,
+            line: i + 1,
+        };
         if registrations.is_empty() {
             institution = row.get("SG_IES");
             degree = row.get("NO_CURSO");
@@ -130,7 +139,11 @@ impl Row<'_> {
     }
 
     fn invalid(&self, field: &'static str, reason: impl Into<String>) -> Error {
-        Error::LineMapping { line: self.line, field, reason: reason.into() }
+        Error::LineMapping {
+            line: self.line,
+            field,
+            reason: reason.into(),
+        }
     }
 
     fn score(&self, column: &'static str, empty_as_zero: bool) -> Result<Score> {
@@ -165,7 +178,10 @@ impl Row<'_> {
         let minimum_score = self.score("NU_NOTACORTE_CONCORRIDA", true)?;
         let seats = self.int("QT_VAGAS_CONCORRENCIA", false)?;
         if seats % 2 != 0 {
-            return Err(Error::OddSeatsCount { line: self.line, count: seats });
+            return Err(Error::OddSeatsCount {
+                line: self.line,
+                count: seats,
+            });
         }
         let enrollment_id = self.get("CO_INSCRICAO_ENEM");
         if enrollment_id.is_empty() {
@@ -231,7 +247,11 @@ mod tests {
 
     #[test]
     fn parses_cr_line_endings_and_bom() {
-        let text = format!("\u{feff}{HEADER}\r{}\r{}\r", line("Matutino", "4", "1", "1"), line("Noturno", "4", "2", ""));
+        let text = format!(
+            "\u{feff}{HEADER}\r{}\r{}\r",
+            line("Matutino", "4", "1", "1"),
+            line("Noturno", "4", "2", "")
+        );
         let parsed = parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Approved, 2026).unwrap();
         assert_eq!(parsed.registrations.len(), 2);
         assert_eq!(parsed.institution, "FAETERJ-Rio");
@@ -263,12 +283,22 @@ mod tests {
     fn invalid_period_is_line_mapping() {
         let text = format!("{HEADER}\n{}\n", line("Vespertino", "4", "1", "1"));
         let err = parse_bytes(text.as_bytes(), "a.csv", SelectionKind::Approved, 2026).unwrap_err();
-        assert!(matches!(err, Error::LineMapping { line: 1, field: "DS_TURNO", .. }));
+        assert!(matches!(
+            err,
+            Error::LineMapping {
+                line: 1,
+                field: "DS_TURNO",
+                ..
+            }
+        ));
     }
 
     #[test]
     fn empty_and_header_only() {
-        assert!(matches!(parse_bytes(b"", "a", SelectionKind::Approved, 1), Err(Error::FileEmpty)));
+        assert!(matches!(
+            parse_bytes(b"", "a", SelectionKind::Approved, 1),
+            Err(Error::FileEmpty)
+        ));
         assert!(matches!(
             parse_bytes(HEADER.as_bytes(), "a", SelectionKind::Approved, 1),
             Err(Error::NoRegistrationsFound)

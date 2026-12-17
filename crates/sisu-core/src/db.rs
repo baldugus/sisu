@@ -127,10 +127,10 @@ WHERE rn = 1;
 
 /// Abre (ou cria) o banco no caminho dado.
 pub fn open(path: &Path) -> Result<Connection> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     let conn = Connection::open(path)?;
     prepare(&conn, Some(path))?;
@@ -183,7 +183,11 @@ pub fn check_version(conn: &Connection, path: Option<&Path>) -> Result<()> {
                 .optional()?
                 .is_some();
             let p = path.map(Path::to_path_buf).unwrap_or_default();
-            return Err(if legacy { Error::LegacyDatabase(p) } else { Error::InvalidBackup });
+            return Err(if legacy {
+                Error::LegacyDatabase(p)
+            } else {
+                Error::InvalidBackup
+            });
         }
     }
     Ok(())
@@ -199,7 +203,9 @@ mod tests {
         let path = dir.path().join("x/sisu.db");
         drop(open(&path).unwrap());
         let conn = open(&path).unwrap();
-        let n: i64 = conn.query_row("SELECT count(*) FROM semesters", [], |r| r.get(0)).unwrap();
+        let n: i64 = conn
+            .query_row("SELECT count(*) FROM semesters", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 2);
     }
 

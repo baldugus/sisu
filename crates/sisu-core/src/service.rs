@@ -109,7 +109,11 @@ fn map_registration(row: &Row) -> rusqlite::Result<Registration> {
 }
 
 fn map_call(row: &Row) -> rusqlite::Result<Call> {
-    Ok(Call { id: row.get(0)?, number: row.get(1)?, status: enum_col(row, 2, CallStatus::parse)? })
+    Ok(Call {
+        id: row.get(0)?,
+        number: row.get(1)?,
+        status: enum_col(row, 2, CallStatus::parse)?,
+    })
 }
 
 fn map_entry(row: &Row) -> rusqlite::Result<CallEntry> {
@@ -129,11 +133,19 @@ FROM call_entries ce JOIN calls c ON c.id = ce.call_id
 ";
 
 fn check_semester(n: i64) -> Result<()> {
-    if n == 1 || n == 2 { Ok(()) } else { Err(Error::InvalidSemester) }
+    if n == 1 || n == 2 {
+        Ok(())
+    } else {
+        Err(Error::InvalidSemester)
+    }
 }
 
 // Consultas que servem tanto à conexão quanto a uma transação.
-fn q_registrations(conn: &Connection, filter: &str, params: impl rusqlite::Params) -> Result<Vec<Registration>> {
+fn q_registrations(
+    conn: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<Registration>> {
     let sql = format!("{REG_SELECT} {filter}");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params, map_registration)?;
@@ -141,7 +153,9 @@ fn q_registrations(conn: &Connection, filter: &str, params: impl rusqlite::Param
 }
 
 fn q_registration(conn: &Connection, id: i64) -> Result<Registration> {
-    q_registrations(conn, "WHERE r.id = ?1", [id])?.pop().ok_or(Error::RegistrationNotFound)
+    q_registrations(conn, "WHERE r.id = ?1", [id])?
+        .pop()
+        .ok_or(Error::RegistrationNotFound)
 }
 
 fn q_courses(conn: &Connection) -> Result<Vec<Course>> {
@@ -153,25 +167,39 @@ fn q_courses(conn: &Connection) -> Result<Vec<Course>> {
 }
 
 fn q_call(conn: &Connection, id: i64) -> Result<Call> {
-    conn.query_row("SELECT id, number, status FROM calls WHERE id = ?1", [id], map_call)
-        .optional()?
-        .ok_or(Error::CallNotFound)
+    conn.query_row(
+        "SELECT id, number, status FROM calls WHERE id = ?1",
+        [id],
+        map_call,
+    )
+    .optional()?
+    .ok_or(Error::CallNotFound)
 }
 
 fn q_open_call(conn: &Connection) -> Result<Option<Call>> {
     Ok(conn
-        .query_row("SELECT id, number, status FROM calls WHERE status = 'calling'", [], map_call)
+        .query_row(
+            "SELECT id, number, status FROM calls WHERE status = 'calling'",
+            [],
+            map_call,
+        )
         .optional()?)
 }
 
 fn q_last_call_number(conn: &Connection) -> Result<i64> {
-    Ok(conn.query_row("SELECT coalesce(max(number), 0) FROM calls", [], |r| r.get(0))?)
+    Ok(
+        conn.query_row("SELECT coalesce(max(number), 0) FROM calls", [], |r| {
+            r.get(0)
+        })?,
+    )
 }
 
 fn q_semester_closures(conn: &Connection) -> Result<[Option<i64>; 2]> {
     let mut out = [None, None];
     let mut stmt = conn.prepare("SELECT number, closed_after_call FROM semesters")?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)))?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+    })?;
     for row in rows {
         let (n, closed) = row?;
         if (1..=2).contains(&n) {
@@ -196,7 +224,13 @@ fn q_occupancy(conn: &Connection) -> Result<HashMap<i64, [i64; 2]>> {
          WHERE ce.kind = 'promotion' AND ce.outcome = 'pending'
          GROUP BY r.course_id",
     )?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    })?;
     for row in rows {
         let (course, semester, count) = row?;
         if (1..=2).contains(&semester) {
@@ -223,12 +257,24 @@ fn q_promotable(conn: &Connection) -> Result<Vec<Registration>> {
 }
 
 fn sort_for_call(regs: &mut [Registration]) {
-    regs.sort_by(|a, b| call_order((a.ranking, a.composite_score, a.id), (b.ranking, b.composite_score, b.id)));
+    regs.sort_by(|a, b| {
+        call_order(
+            (a.ranking, a.composite_score, a.id),
+            (b.ranking, b.composite_score, b.id),
+        )
+    });
 }
 
-fn q_entry(conn: &Connection, call_id: i64, registration_id: i64, kind: EntryKind) -> Result<CallEntry> {
+fn q_entry(
+    conn: &Connection,
+    call_id: i64,
+    registration_id: i64,
+    kind: EntryKind,
+) -> Result<CallEntry> {
     conn.query_row(
-        &format!("{ENTRY_SELECT} WHERE ce.call_id = ?1 AND ce.registration_id = ?2 AND ce.kind = ?3"),
+        &format!(
+            "{ENTRY_SELECT} WHERE ce.call_id = ?1 AND ce.registration_id = ?2 AND ce.kind = ?3"
+        ),
         params![call_id, registration_id, kind.as_str()],
         map_entry,
     )
@@ -257,10 +303,20 @@ fn q_selection(conn: &Connection, kind: SelectionKind) -> Result<Option<Selectio
 
 /// Executa `change` e desfaz tudo se ele fizer algum semestre de `course_id`
 /// passar do número de vagas (ou ficar ainda mais cheio do que já estava).
-fn guard_seats(tx: &Transaction, course: &Course, change: impl FnOnce(&Transaction) -> Result<()>) -> Result<()> {
-    let before = q_occupancy(tx)?.get(&course.id).copied().unwrap_or_default();
+fn guard_seats(
+    tx: &Transaction,
+    course: &Course,
+    change: impl FnOnce(&Transaction) -> Result<()>,
+) -> Result<()> {
+    let before = q_occupancy(tx)?
+        .get(&course.id)
+        .copied()
+        .unwrap_or_default();
     change(tx)?;
-    let after = q_occupancy(tx)?.get(&course.id).copied().unwrap_or_default();
+    let after = q_occupancy(tx)?
+        .get(&course.id)
+        .copied()
+        .unwrap_or_default();
     let limit = course.seats_per_semester();
     for s in 0..2 {
         if after[s] > before[s] && after[s] > limit {
@@ -282,7 +338,13 @@ fn open_call_for(tx: &Connection, call_id: i64) -> Result<Call> {
 ///
 /// - aprovados / lista de espera: convocado, matriculado ou faltoso;
 /// - convite de adiantamento: convidado, aceitou ou recusou.
-fn set_outcome_tx(tx: &Transaction, call_id: i64, registration_id: i64, kind: EntryKind, outcome: Outcome) -> Result<()> {
+fn set_outcome_tx(
+    tx: &Transaction,
+    call_id: i64,
+    registration_id: i64,
+    kind: EntryKind,
+    outcome: Outcome,
+) -> Result<()> {
     open_call_for(tx, call_id)?;
     let entry = q_entry(tx, call_id, registration_id, kind)?;
     if !outcome.allowed(kind) {
@@ -317,11 +379,17 @@ fn set_outcome_tx(tx: &Transaction, call_id: i64, registration_id: i64, kind: En
 impl Sisu {
     /// Abre (ou cria) o banco no caminho dado.
     pub fn open(path: &Path) -> Result<Self> {
-        Ok(Sisu { conn: db::open(path)?, path: Some(path.to_path_buf()) })
+        Ok(Sisu {
+            conn: db::open(path)?,
+            path: Some(path.to_path_buf()),
+        })
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Ok(Sisu { conn: db::open_in_memory()?, path: None })
+        Ok(Sisu {
+            conn: db::open_in_memory()?,
+            path: None,
+        })
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -368,7 +436,10 @@ impl Sisu {
         )?;
         let selection_id = tx.last_insert_rowid();
         let call_id = if parsed.kind == SelectionKind::Approved {
-            tx.execute("INSERT INTO calls (number, status) VALUES (1, 'calling')", [])?;
+            tx.execute(
+                "INSERT INTO calls (number, status) VALUES (1, 'calling')",
+                [],
+            )?;
             Some(tx.last_insert_rowid())
         } else {
             None
@@ -391,7 +462,9 @@ impl Sisu {
             )?;
             let c = &reg.candidate;
             let existing: Option<i64> = tx
-                .query_row("SELECT id FROM candidates WHERE cpf = ?1", [&c.cpf], |r| r.get(0))
+                .query_row("SELECT id FROM candidates WHERE cpf = ?1", [&c.cpf], |r| {
+                    r.get(0)
+                })
                 .optional()?;
             let candidate_id = match existing {
                 Some(id) => id,
@@ -458,7 +531,11 @@ impl Sisu {
                     return Err(Error::CannotDeleteWithMultipleCalls);
                 }
                 if tx
-                    .query_row("SELECT 1 FROM calls WHERE number = 1 AND status = 'done'", [], |_| Ok(()))
+                    .query_row(
+                        "SELECT 1 FROM calls WHERE number = 1 AND status = 'done'",
+                        [],
+                        |_| Ok(()),
+                    )
                     .optional()?
                     .is_some()
                 {
@@ -493,7 +570,10 @@ impl Sisu {
                 if called > 0 {
                     return Err(Error::WaitlistAlreadyCalled);
                 }
-                tx.execute("DELETE FROM registrations WHERE selection_id = ?1", [selection.id])?;
+                tx.execute(
+                    "DELETE FROM registrations WHERE selection_id = ?1",
+                    [selection.id],
+                )?;
                 tx.execute("DELETE FROM selections WHERE id = ?1", [selection.id])?;
                 tx.execute_batch(
                     "DELETE FROM candidates WHERE id NOT IN (SELECT candidate_id FROM registrations);
@@ -516,9 +596,20 @@ impl Sisu {
     pub fn registrations(&self) -> Result<Vec<Registration>> {
         let mut regs = q_registrations(&self.conn, "", [])?;
         regs.sort_by(|a, b| {
-            (a.course.time_slot, &a.course.quota, a.selection_kind == SelectionKind::Waitlist)
-                .cmp(&(b.course.time_slot, &b.course.quota, b.selection_kind == SelectionKind::Waitlist))
-                .then(call_order((a.ranking, a.composite_score, a.id), (b.ranking, b.composite_score, b.id)))
+            (
+                a.course.time_slot,
+                &a.course.quota,
+                a.selection_kind == SelectionKind::Waitlist,
+            )
+                .cmp(&(
+                    b.course.time_slot,
+                    &b.course.quota,
+                    b.selection_kind == SelectionKind::Waitlist,
+                ))
+                .then(call_order(
+                    (a.ranking, a.composite_score, a.id),
+                    (b.ranking, b.composite_score, b.id),
+                ))
         });
         Ok(regs)
     }
@@ -529,8 +620,13 @@ impl Sisu {
             "{ENTRY_SELECT} WHERE ce.registration_id = ?1
              ORDER BY c.number, CASE ce.kind WHEN 'promotion' THEN 1 ELSE 0 END"
         ))?;
-        let history = stmt.query_map([id], map_entry)?.collect::<rusqlite::Result<_>>()?;
-        Ok(RegistrationDetail { registration, history })
+        let history = stmt
+            .query_map([id], map_entry)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(RegistrationDetail {
+            registration,
+            history,
+        })
     }
 
     // -------------------------------------------------------------- semestres
@@ -582,7 +678,10 @@ impl Sisu {
         if last == 0 {
             return Err(Error::NoCalls);
         }
-        tx.execute("UPDATE semesters SET closed_after_call = ?1 WHERE number = ?2", params![last, number])?;
+        tx.execute(
+            "UPDATE semesters SET closed_after_call = ?1 WHERE number = ?2",
+            params![last, number],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -592,11 +691,15 @@ impl Sisu {
     pub fn reopen_semester(&mut self, number: i64) -> Result<()> {
         check_semester(number)?;
         let tx = self.conn.transaction()?;
-        let closed = q_semester_closures(&tx)?[(number - 1) as usize].ok_or(Error::SemesterNotClosed)?;
+        let closed =
+            q_semester_closures(&tx)?[(number - 1) as usize].ok_or(Error::SemesterNotClosed)?;
         if q_last_call_number(&tx)? > closed {
             return Err(Error::CannotReopenSemesterWithLaterCalls);
         }
-        tx.execute("UPDATE semesters SET closed_after_call = NULL WHERE number = ?1", [number])?;
+        tx.execute(
+            "UPDATE semesters SET closed_after_call = NULL WHERE number = ?1",
+            [number],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -604,8 +707,12 @@ impl Sisu {
     // -------------------------------------------------------------- chamadas
 
     pub fn calls(&self) -> Result<Vec<CallSummary>> {
-        let mut stmt = self.conn.prepare("SELECT id, number, status FROM calls ORDER BY number")?;
-        let calls: Vec<Call> = stmt.query_map([], map_call)?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, number, status FROM calls ORDER BY number")?;
+        let calls: Vec<Call> = stmt
+            .query_map([], map_call)?
+            .collect::<rusqlite::Result<_>>()?;
         let mut stmt = self.conn.prepare(
             "SELECT call_id, semester, kind, outcome, count(*) FROM call_entries GROUP BY call_id, semester, kind, outcome",
         )?;
@@ -621,16 +728,27 @@ impl Sisu {
         })?;
         for row in rows {
             let (call, semester, kind, outcome, n) = row?;
-            counts.entry(call).or_default().push((semester, kind, outcome, n));
+            counts
+                .entry(call)
+                .or_default()
+                .push((semester, kind, outcome, n));
         }
         Ok(calls
             .into_iter()
             .map(|call| {
-                let mut semesters: Vec<CallSemesterSummary> =
-                    (1..=2).map(|s| CallSemesterSummary { semester: s, ..Default::default() }).collect();
+                let mut semesters: Vec<CallSemesterSummary> = (1..=2)
+                    .map(|s| CallSemesterSummary {
+                        semester: s,
+                        ..Default::default()
+                    })
+                    .collect();
                 let mut pending = 0;
-                for &(semester, kind, outcome, n) in counts.get(&call.id).map(Vec::as_slice).unwrap_or(&[]) {
-                    let Some(s) = semesters.get_mut((semester - 1) as usize) else { continue };
+                for &(semester, kind, outcome, n) in
+                    counts.get(&call.id).map(Vec::as_slice).unwrap_or(&[])
+                {
+                    let Some(s) = semesters.get_mut((semester - 1) as usize) else {
+                        continue;
+                    };
                     match kind {
                         EntryKind::Initial => s.initial += n,
                         EntryKind::Waitlist => s.waitlist += n,
@@ -648,7 +766,11 @@ impl Sisu {
                         pending += n;
                     }
                 }
-                CallSummary { call, pending, semesters }
+                CallSummary {
+                    call,
+                    pending,
+                    semesters,
+                }
             })
             .collect())
     }
@@ -664,8 +786,12 @@ impl Sisu {
     /// Convocações de uma chamada com a inscrição de cada uma.
     pub fn call_entries(&self, call_id: i64) -> Result<Vec<CallEntryDetail>> {
         q_call(&self.conn, call_id)?;
-        let mut stmt = self.conn.prepare(&format!("{ENTRY_SELECT} WHERE ce.call_id = ?1"))?;
-        let entries: Vec<CallEntry> = stmt.query_map([call_id], map_entry)?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!("{ENTRY_SELECT} WHERE ce.call_id = ?1"))?;
+        let entries: Vec<CallEntry> = stmt
+            .query_map([call_id], map_entry)?
+            .collect::<rusqlite::Result<_>>()?;
         let regs: HashMap<i64, Registration> = q_registrations(
             &self.conn,
             "WHERE r.id IN (SELECT registration_id FROM call_entries WHERE call_id = ?1)",
@@ -678,26 +804,50 @@ impl Sisu {
             .into_iter()
             .filter_map(|entry| {
                 let registration = regs.get(&entry.registration_id)?.clone();
-                Some(CallEntryDetail { entry, registration })
+                Some(CallEntryDetail {
+                    entry,
+                    registration,
+                })
             })
             .collect();
         out.sort_by(|a, b| {
-            (a.entry.semester, a.registration.course.time_slot, &a.registration.course.quota)
-                .cmp(&(b.entry.semester, b.registration.course.time_slot, &b.registration.course.quota))
+            (
+                a.entry.semester,
+                a.registration.course.time_slot,
+                &a.registration.course.quota,
+            )
+                .cmp(&(
+                    b.entry.semester,
+                    b.registration.course.time_slot,
+                    &b.registration.course.quota,
+                ))
                 .then(call_order(
-                    (a.registration.ranking, a.registration.composite_score, a.registration.id),
-                    (b.registration.ranking, b.registration.composite_score, b.registration.id),
+                    (
+                        a.registration.ranking,
+                        a.registration.composite_score,
+                        a.registration.id,
+                    ),
+                    (
+                        b.registration.ranking,
+                        b.registration.composite_score,
+                        b.registration.id,
+                    ),
                 ))
         });
         Ok(out)
     }
 
-
     /// Registra a situação de uma convocação da chamada aberta.
     ///
     /// - aprovados / lista de espera: convocado, matriculado ou faltoso;
     /// - convite de adiantamento: convidado, aceitou ou recusou.
-    pub fn set_outcome(&mut self, call_id: i64, registration_id: i64, kind: EntryKind, outcome: Outcome) -> Result<()> {
+    pub fn set_outcome(
+        &mut self,
+        call_id: i64,
+        registration_id: i64,
+        kind: EntryKind,
+        outcome: Outcome,
+    ) -> Result<()> {
         let tx = self.conn.transaction()?;
         set_outcome_tx(&tx, call_id, registration_id, kind, outcome)?;
         tx.commit()?;
@@ -706,7 +856,12 @@ impl Sisu {
 
     /// Aplica a mesma situação a várias convocações. Se alguma falhar, nada é
     /// gravado.
-    pub fn set_outcomes(&mut self, call_id: i64, items: &[(i64, EntryKind)], outcome: Outcome) -> Result<()> {
+    pub fn set_outcomes(
+        &mut self,
+        call_id: i64,
+        items: &[(i64, EntryKind)],
+        outcome: Outcome,
+    ) -> Result<()> {
         let tx = self.conn.transaction()?;
         for &(registration_id, kind) in items {
             set_outcome_tx(&tx, call_id, registration_id, kind, outcome)?;
@@ -732,8 +887,16 @@ impl Sisu {
                 if vacancies == 0 {
                     return None;
                 }
-                let eligible = promotable.iter().filter(|r| r.course.id == course.id).cloned().collect();
-                Some(PromotionOptions { course, vacancies, eligible })
+                let eligible = promotable
+                    .iter()
+                    .filter(|r| r.course.id == course.id)
+                    .cloned()
+                    .collect();
+                Some(PromotionOptions {
+                    course,
+                    vacancies,
+                    eligible,
+                })
             })
             .collect())
     }
@@ -829,7 +992,10 @@ impl Sisu {
             .zip(results)
             .map(|(course, r)| CoursePlan {
                 promotable: if open[0] {
-                    promotable.iter().filter(|p| p.course.id == course.id).count() as i64
+                    promotable
+                        .iter()
+                        .filter(|p| p.course.id == course.id)
+                        .count() as i64
                 } else {
                     0
                 },
@@ -850,7 +1016,11 @@ impl Sisu {
                 })
                 .collect()
         };
-        Ok(CallPlan { number: last + 1, semesters, courses })
+        Ok(CallPlan {
+            number: last + 1,
+            semesters,
+            courses,
+        })
     }
 
     /// O que a próxima chamada faria, sem criá-la.
@@ -868,7 +1038,10 @@ impl Sisu {
         if plan.total() == 0 {
             return Err(Error::NoCandidatesToCall);
         }
-        tx.execute("INSERT INTO calls (number, status) VALUES (?1, 'calling')", [plan.number])?;
+        tx.execute(
+            "INSERT INTO calls (number, status) VALUES (?1, 'calling')",
+            [plan.number],
+        )?;
         let call_id = tx.last_insert_rowid();
         for course in &plan.courses {
             for semester in 1..=2 {
@@ -912,10 +1085,17 @@ impl Sisu {
         if q_last_call_number(&tx)? > call.number {
             return Err(Error::CannotReopenCallWithLaterCalls);
         }
-        if q_semester_closures(&tx)?.iter().flatten().any(|&c| c >= call.number) {
+        if q_semester_closures(&tx)?
+            .iter()
+            .flatten()
+            .any(|&c| c >= call.number)
+        {
             return Err(Error::SemesterClosedAfterCall);
         }
-        tx.execute("UPDATE calls SET status = 'calling' WHERE id = ?1", [call_id])?;
+        tx.execute(
+            "UPDATE calls SET status = 'calling' WHERE id = ?1",
+            [call_id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -933,7 +1113,11 @@ impl Sisu {
         if call.status == CallStatus::Done {
             return Err(Error::CannotDeleteClosedCall);
         }
-        if q_semester_closures(&tx)?.iter().flatten().any(|&c| c >= call.number) {
+        if q_semester_closures(&tx)?
+            .iter()
+            .flatten()
+            .any(|&c| c >= call.number)
+        {
             return Err(Error::SemesterClosedAfterCall);
         }
         tx.execute("DELETE FROM calls WHERE id = ?1", [call_id])?;
@@ -948,7 +1132,8 @@ impl Sisu {
         if path.exists() {
             std::fs::remove_file(path)?;
         }
-        self.conn.backup(MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
+        self.conn
+            .backup(MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
         Ok(())
     }
 
@@ -960,8 +1145,9 @@ impl Sisu {
         {
             let src = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
                 .map_err(|_| Error::InvalidBackup)?;
-            let version: i64 =
-                src.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(|_| Error::InvalidBackup)?;
+            let version: i64 = src
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(|_| Error::InvalidBackup)?;
             if version == 0 {
                 db::check_version(&src, Some(path))?;
                 return Err(Error::InvalidBackup);
@@ -970,7 +1156,8 @@ impl Sisu {
                 return Err(Error::NewerDatabase(version));
             }
         }
-        self.conn.restore(MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
+        self.conn
+            .restore(MAIN_DB, path, None::<fn(rusqlite::backup::Progress)>)?;
         self.conn.pragma_update(None, "foreign_keys", true)?;
         Ok(())
     }
@@ -1008,7 +1195,10 @@ impl Sisu {
         regs.sort_by(|a, b| {
             (a.semester(), a.course.time_slot, &a.course.quota)
                 .cmp(&(b.semester(), b.course.time_slot, &b.course.quota))
-                .then(call_order((a.ranking, a.composite_score, a.id), (b.ranking, b.composite_score, b.id)))
+                .then(call_order(
+                    (a.ranking, a.composite_score, a.id),
+                    (b.ranking, b.composite_score, b.id),
+                ))
         });
         Ok(regs)
     }

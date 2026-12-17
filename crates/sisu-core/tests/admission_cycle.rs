@@ -6,24 +6,37 @@ use sisu_core::reports::{self, CallList};
 use sisu_core::*;
 
 fn data(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name)
 }
 
 fn sisu_with(approved: &str, waitlist: Option<&str>) -> Sisu {
     let mut s = Sisu::open_in_memory().unwrap();
-    s.load_selection(SelectionKind::Approved, 2026, &data(approved)).unwrap();
+    s.load_selection(SelectionKind::Approved, 2026, &data(approved))
+        .unwrap();
     if let Some(w) = waitlist {
-        s.load_selection(SelectionKind::Waitlist, 2026, &data(w)).unwrap();
+        s.load_selection(SelectionKind::Waitlist, 2026, &data(w))
+            .unwrap();
     }
     s
 }
 
 fn reg_id(s: &Sisu, name: &str) -> i64 {
-    s.registrations().unwrap().into_iter().find(|r| r.candidate.name == name).unwrap().id
+    s.registrations()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.candidate.name == name)
+        .unwrap()
+        .id
 }
 
 fn reg(s: &Sisu, name: &str) -> Registration {
-    s.registrations().unwrap().into_iter().find(|r| r.candidate.name == name).unwrap()
+    s.registrations()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.candidate.name == name)
+        .unwrap()
 }
 
 fn set(s: &mut Sisu, call: i64, name: &str, kind: EntryKind, outcome: Outcome) -> Result<()> {
@@ -60,29 +73,42 @@ fn import_order_rules() {
         s.load_selection(SelectionKind::Waitlist, 2026, &data("waitlist_small.csv")),
         Err(Error::WaitlistRequiresApproved)
     ));
-    s.load_selection(SelectionKind::Approved, 2026, &data("approved_small.csv")).unwrap();
+    s.load_selection(SelectionKind::Approved, 2026, &data("approved_small.csv"))
+        .unwrap();
     assert!(matches!(
         s.load_selection(SelectionKind::Approved, 2026, &data("approved_small.csv")),
         Err(Error::ApprovedSelectionAlreadyExists)
     ));
-    s.load_selection(SelectionKind::Waitlist, 2026, &data("waitlist_small.csv")).unwrap();
+    s.load_selection(SelectionKind::Waitlist, 2026, &data("waitlist_small.csv"))
+        .unwrap();
     assert!(matches!(
         s.load_selection(SelectionKind::Waitlist, 2026, &data("waitlist_small.csv")),
         Err(Error::WaitlistAlreadyExists)
     ));
     // Lista de espera não é convocada na importação.
-    assert_eq!(reg(&s, "Lucas Almeida").status(), RegistrationStatus::Waitlisted);
+    assert_eq!(
+        reg(&s, "Lucas Almeida").status(),
+        RegistrationStatus::Waitlisted
+    );
 }
 
 #[test]
 fn import_errors_leave_database_untouched() {
     let mut s = Sisu::open_in_memory().unwrap();
     assert!(matches!(
-        s.load_selection(SelectionKind::Approved, 2026, &data("approved_odd_seats.csv")),
+        s.load_selection(
+            SelectionKind::Approved,
+            2026,
+            &data("approved_odd_seats.csv")
+        ),
         Err(Error::OddSeatsCount { .. })
     ));
     assert!(matches!(
-        s.load_selection(SelectionKind::Approved, 2026, &data("invalid_missing_fields.csv")),
+        s.load_selection(
+            SelectionKind::Approved,
+            2026,
+            &data("invalid_missing_fields.csv")
+        ),
         Err(Error::LineMapping { line: 1, .. })
     ));
     assert!(matches!(
@@ -97,39 +123,82 @@ fn import_errors_leave_database_untouched() {
 fn close_call_requires_every_outcome() {
     let mut s = sisu_with("approved_promotion.csv", None);
     let call = first_call(&s);
-    assert!(matches!(s.close_call(call), Err(Error::CallHasPendingEntries)));
+    assert!(matches!(
+        s.close_call(call),
+        Err(Error::CallHasPendingEntries)
+    ));
     for name in ["Aluno 01", "Aluno 02", "Aluno 03"] {
         set(&mut s, call, name, EntryKind::Initial, Outcome::Enrolled).unwrap();
     }
-    set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 04",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     assert!(matches!(
-        set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Declined),
+        set(
+            &mut s,
+            call,
+            "Aluno 04",
+            EntryKind::Initial,
+            Outcome::Declined
+        ),
         Err(Error::InvalidOutcome)
     ));
     s.close_call(call).unwrap();
     assert!(matches!(
-        set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Enrolled),
+        set(
+            &mut s,
+            call,
+            "Aluno 04",
+            EntryKind::Initial,
+            Outcome::Enrolled
+        ),
         Err(Error::CallNotOpen)
     ));
     assert_eq!(reg(&s, "Aluno 04").status(), RegistrationStatus::Absent);
     assert_eq!(reg(&s, "Aluno 04").semester(), None);
     // Reabrir a última chamada é permitido.
     s.reopen_call(call).unwrap();
-    set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 04",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
 }
 
 #[test]
 fn bulk_outcomes_are_all_or_nothing() {
     let mut s = sisu_with("approved_promotion.csv", None);
     let call = first_call(&s);
-    let ids: Vec<(i64, EntryKind)> =
-        s.registrations().unwrap().iter().map(|r| (r.id, EntryKind::Initial)).collect();
+    let ids: Vec<(i64, EntryKind)> = s
+        .registrations()
+        .unwrap()
+        .iter()
+        .map(|r| (r.id, EntryKind::Initial))
+        .collect();
     let mut with_bad = ids.clone();
     with_bad.push((9999, EntryKind::Initial));
     assert!(s.set_outcomes(call, &with_bad, Outcome::Enrolled).is_err());
-    assert!(s.registrations().unwrap().iter().all(|r| r.status() == RegistrationStatus::Called));
+    assert!(
+        s.registrations()
+            .unwrap()
+            .iter()
+            .all(|r| r.status() == RegistrationStatus::Called)
+    );
     s.set_outcomes(call, &ids, Outcome::Enrolled).unwrap();
-    assert!(s.registrations().unwrap().iter().all(|r| r.status() == RegistrationStatus::Enrolled));
+    assert!(
+        s.registrations()
+            .unwrap()
+            .iter()
+            .all(|r| r.status() == RegistrationStatus::Enrolled)
+    );
 }
 
 /// O fluxo dos prints: alguém do 1º semestre falta, um aluno do 2º sobe para
@@ -138,22 +207,57 @@ fn bulk_outcomes_are_all_or_nothing() {
 fn promotion_fills_first_semester_and_waitlist_fills_second() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    set(&mut s, call, "Aluno 02", EntryKind::Initial, Outcome::Absent).unwrap();
-    set(&mut s, call, "Aluno 03", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 02",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 03",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 04",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
 
     let options = s.promotion_options(call).unwrap();
     assert_eq!(options.len(), 1);
     assert_eq!(options[0].vacancies, 1);
-    let eligible: Vec<&str> = options[0].eligible.iter().map(|r| r.candidate.name.as_str()).collect();
+    let eligible: Vec<&str> = options[0]
+        .eligible
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
     assert_eq!(eligible, ["Aluno 03", "Aluno 04"]);
 
     let a3 = reg_id(&s, "Aluno 03");
     s.offer_promotion(call, a3).unwrap();
     // O convite reserva a vaga: não há outra para oferecer.
     assert!(s.promotion_options(call).unwrap().is_empty());
-    assert!(matches!(s.offer_promotion(call, reg_id(&s, "Aluno 04")), Err(Error::NoVacancyToPromote)));
+    assert!(matches!(
+        s.offer_promotion(call, reg_id(&s, "Aluno 04")),
+        Err(Error::NoVacancyToPromote)
+    ));
     // Enquanto há convite, o aluno continua no 2º semestre e não dá para mexer lá.
     assert_eq!(reg(&s, "Aluno 03").semester(), Some(2));
     assert!(matches!(
@@ -161,14 +265,24 @@ fn promotion_fills_first_semester_and_waitlist_fills_second() {
         Err(Error::PromotionInProgress)
     ));
     // Convite pendente impede fechar a chamada.
-    assert!(matches!(s.close_call(call), Err(Error::CallHasPendingEntries)));
+    assert!(matches!(
+        s.close_call(call),
+        Err(Error::CallHasPendingEntries)
+    ));
 
-    s.set_outcome(call, a3, EntryKind::Promotion, Outcome::Enrolled).unwrap();
+    s.set_outcome(call, a3, EntryKind::Promotion, Outcome::Enrolled)
+        .unwrap();
     assert_eq!(reg(&s, "Aluno 03").semester(), Some(1));
     assert_eq!(reg(&s, "Aluno 03").status(), RegistrationStatus::Enrolled);
     // A falta não pode ser desfeita: a vaga foi ocupada pelo adiantamento.
     assert!(matches!(
-        set(&mut s, call, "Aluno 02", EntryKind::Initial, Outcome::Pending),
+        set(
+            &mut s,
+            call,
+            "Aluno 02",
+            EntryKind::Initial,
+            Outcome::Pending
+        ),
         Err(Error::SeatTaken)
     ));
 
@@ -180,7 +294,11 @@ fn promotion_fills_first_semester_and_waitlist_fills_second() {
     let plan = s.preview_call().unwrap();
     assert_eq!(plan.number, 2);
     assert_eq!(plan.waitlist(1), 0);
-    let names: Vec<&str> = plan.courses[0].waitlist2.iter().map(|r| r.candidate.name.as_str()).collect();
+    let names: Vec<&str> = plan.courses[0]
+        .waitlist2
+        .iter()
+        .map(|r| r.candidate.name.as_str())
+        .collect();
     assert_eq!(names, ["Aluno 05"]);
     let call2 = s.create_call().unwrap();
     assert_eq!(call2.number, 2);
@@ -199,25 +317,63 @@ fn promotion_fills_first_semester_and_waitlist_fills_second() {
 fn declined_promotions_let_waitlist_fill_first_semester() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    set(&mut s, call, "Aluno 02", EntryKind::Initial, Outcome::Absent).unwrap();
-    set(&mut s, call, "Aluno 03", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 02",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 03",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 04",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
     for name in ["Aluno 03", "Aluno 04"] {
         let id = reg_id(&s, name);
         s.offer_promotion(call, id).unwrap();
-        s.set_outcome(call, id, EntryKind::Promotion, Outcome::Declined).unwrap();
+        s.set_outcome(call, id, EntryKind::Promotion, Outcome::Declined)
+            .unwrap();
     }
     // Recusa é definitiva: ninguém mais pode subir.
     assert!(s.promotion_options(call).unwrap()[0].eligible.is_empty());
-    assert!(matches!(s.offer_promotion(call, reg_id(&s, "Aluno 03")), Err(Error::PromotionNotAllowed)));
+    assert!(matches!(
+        s.offer_promotion(call, reg_id(&s, "Aluno 03")),
+        Err(Error::PromotionNotAllowed)
+    ));
     assert_eq!(reg(&s, "Aluno 03").semester(), Some(2));
     s.close_call(call).unwrap();
 
     let plan = s.preview_call().unwrap();
     let c = &plan.courses[0];
     assert_eq!(c.vacancies, [1, 0]);
-    assert_eq!(c.waitlist1.iter().map(|r| r.candidate.name.as_str()).collect::<Vec<_>>(), ["Aluno 05"]);
+    assert_eq!(
+        c.waitlist1
+            .iter()
+            .map(|r| r.candidate.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Aluno 05"]
+    );
     assert_eq!(c.promotable, 0);
 }
 
@@ -226,14 +382,45 @@ fn declined_promotions_let_waitlist_fill_first_semester() {
 fn closed_first_semester_sends_waitlist_only_to_second() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    set(&mut s, call, "Aluno 02", EntryKind::Initial, Outcome::Absent).unwrap();
-    set(&mut s, call, "Aluno 03", EntryKind::Initial, Outcome::Absent).unwrap();
-    set(&mut s, call, "Aluno 04", EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 02",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 03",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 04",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
 
     // Sem fechar, a espera preencheria o 1º primeiro e o aviso mostra que
     // alguém do 2º poderia subir.
-    assert!(matches!(s.close_semester(1), Err(Error::CannotCloseSemesterWithOpenCall)));
+    assert!(matches!(
+        s.close_semester(1),
+        Err(Error::CannotCloseSemesterWithOpenCall)
+    ));
     s.close_call(call).unwrap();
     let plan = s.preview_call().unwrap();
     assert_eq!(plan.courses[0].vacancies, [1, 1]);
@@ -247,10 +434,16 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
     let call2 = s.create_call().unwrap();
     // Com o 1º fechado não há adiantamento.
     assert!(s.promotion_options(call2.id).unwrap().is_empty());
-    assert!(matches!(s.offer_promotion(call2.id, reg_id(&s, "Aluno 04")), Err(Error::FirstSemesterClosed)));
+    assert!(matches!(
+        s.offer_promotion(call2.id, reg_id(&s, "Aluno 04")),
+        Err(Error::FirstSemesterClosed)
+    ));
 
     // Desfazer na ordem: o semestre não reabre enquanto houver chamada depois.
-    assert!(matches!(s.reopen_semester(1), Err(Error::CannotReopenSemesterWithLaterCalls)));
+    assert!(matches!(
+        s.reopen_semester(1),
+        Err(Error::CannotReopenSemesterWithLaterCalls)
+    ));
     s.delete_call(call2.id).unwrap();
     s.reopen_semester(1).unwrap();
     assert_eq!(s.preview_call().unwrap().courses[0].vacancies, [1, 1]);
@@ -260,22 +453,42 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
 fn promotion_in_later_call_and_withdraw() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
-    let ids: Vec<(i64, EntryKind)> =
-        s.registrations().unwrap().iter().filter(|r| r.selection_kind == SelectionKind::Approved).map(|r| (r.id, EntryKind::Initial)).collect();
+    let ids: Vec<(i64, EntryKind)> = s
+        .registrations()
+        .unwrap()
+        .iter()
+        .filter(|r| r.selection_kind == SelectionKind::Approved)
+        .map(|r| (r.id, EntryKind::Initial))
+        .collect();
     s.set_outcomes(call, &ids, Outcome::Enrolled).unwrap();
     s.close_call(call).unwrap();
     assert!(matches!(s.create_call(), Err(Error::AllCoursesFull)));
     s.reopen_call(call).unwrap();
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     s.close_call(call).unwrap();
 
     let call2 = s.create_call().unwrap();
     assert_eq!(reg(&s, "Aluno 05").semester(), Some(1));
-    set(&mut s, call2.id, "Aluno 05", EntryKind::Waitlist, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call2.id,
+        "Aluno 05",
+        EntryKind::Waitlist,
+        Outcome::Absent,
+    )
+    .unwrap();
     // Na chamada 2, o aluno do 2º (matriculado na chamada 1) pode subir.
     let a4 = reg_id(&s, "Aluno 04");
     s.offer_promotion(call2.id, a4).unwrap();
-    s.set_outcome(call2.id, a4, EntryKind::Promotion, Outcome::Enrolled).unwrap();
+    s.set_outcome(call2.id, a4, EntryKind::Promotion, Outcome::Enrolled)
+        .unwrap();
     assert_eq!(reg(&s, "Aluno 04").semester(), Some(1));
     s.withdraw_promotion(call2.id, a4).unwrap();
     assert_eq!(reg(&s, "Aluno 04").semester(), Some(2));
@@ -290,13 +503,36 @@ fn promotion_in_later_call_and_withdraw() {
 fn promotion_requires_enrolled_second_semester_student() {
     let mut s = sisu_with("approved_promotion.csv", None);
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     // Aluno 03 ainda está só convocado.
-    assert!(matches!(s.offer_promotion(call, reg_id(&s, "Aluno 03")), Err(Error::PromotionNotAllowed)));
+    assert!(matches!(
+        s.offer_promotion(call, reg_id(&s, "Aluno 03")),
+        Err(Error::PromotionNotAllowed)
+    ));
     // Aluno 02 é do 1º semestre.
-    set(&mut s, call, "Aluno 02", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    assert!(matches!(s.offer_promotion(call, reg_id(&s, "Aluno 02")), Err(Error::PromotionNotAllowed)));
-    assert!(matches!(s.offer_promotion(call, 9999), Err(Error::RegistrationNotFound)));
+    set(
+        &mut s,
+        call,
+        "Aluno 02",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    assert!(matches!(
+        s.offer_promotion(call, reg_id(&s, "Aluno 02")),
+        Err(Error::PromotionNotAllowed)
+    ));
+    assert!(matches!(
+        s.offer_promotion(call, 9999),
+        Err(Error::RegistrationNotFound)
+    ));
 }
 
 #[test]
@@ -304,32 +540,71 @@ fn call_guards() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
     assert!(matches!(s.preview_call(), Err(Error::OpenCallExists)));
-    assert!(matches!(s.delete_call(call), Err(Error::CannotDeleteFirstCall)));
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Absent).unwrap();
+    assert!(matches!(
+        s.delete_call(call),
+        Err(Error::CannotDeleteFirstCall)
+    ));
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     for n in ["Aluno 02", "Aluno 03", "Aluno 04"] {
         set(&mut s, call, n, EntryKind::Initial, Outcome::Enrolled).unwrap();
     }
     s.close_call(call).unwrap();
     let call2 = s.create_call().unwrap();
-    assert!(matches!(s.reopen_call(call), Err(Error::CannotReopenCallWithLaterCalls)));
-    set(&mut s, call2.id, "Aluno 05", EntryKind::Waitlist, Outcome::Enrolled).unwrap();
+    assert!(matches!(
+        s.reopen_call(call),
+        Err(Error::CannotReopenCallWithLaterCalls)
+    ));
+    set(
+        &mut s,
+        call2.id,
+        "Aluno 05",
+        EntryKind::Waitlist,
+        Outcome::Enrolled,
+    )
+    .unwrap();
     s.close_call(call2.id).unwrap();
-    assert!(matches!(s.delete_call(call2.id), Err(Error::CannotDeleteClosedCall)));
+    assert!(matches!(
+        s.delete_call(call2.id),
+        Err(Error::CannotDeleteClosedCall)
+    ));
     s.close_semester(2).unwrap();
-    assert!(matches!(s.reopen_call(call2.id), Err(Error::SemesterClosedAfterCall)));
+    assert!(matches!(
+        s.reopen_call(call2.id),
+        Err(Error::SemesterClosedAfterCall)
+    ));
     s.close_semester(1).unwrap();
     assert!(matches!(s.preview_call(), Err(Error::AllSemestersClosed)));
-    assert!(matches!(s.close_semester(1), Err(Error::SemesterAlreadyClosed)));
+    assert!(matches!(
+        s.close_semester(1),
+        Err(Error::SemesterAlreadyClosed)
+    ));
     assert!(matches!(s.close_semester(3), Err(Error::InvalidSemester)));
     s.reopen_semester(2).unwrap();
-    assert!(matches!(s.reopen_semester(2), Err(Error::SemesterNotClosed)));
+    assert!(matches!(
+        s.reopen_semester(2),
+        Err(Error::SemesterNotClosed)
+    ));
 }
 
 #[test]
 fn no_candidates_to_call() {
     let mut s = sisu_with("approved_promotion.csv", None);
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     for n in ["Aluno 02", "Aluno 03", "Aluno 04"] {
         set(&mut s, call, n, EntryKind::Initial, Outcome::Enrolled).unwrap();
     }
@@ -341,33 +616,72 @@ fn no_candidates_to_call() {
 #[test]
 fn delete_selection_guards() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
-    assert!(matches!(s.delete_selection(SelectionKind::Approved), Err(Error::CannotDeleteApprovedWithWaitlist)));
+    assert!(matches!(
+        s.delete_selection(SelectionKind::Approved),
+        Err(Error::CannotDeleteApprovedWithWaitlist)
+    ));
     s.delete_selection(SelectionKind::Waitlist).unwrap();
-    assert!(s.registrations().unwrap().iter().all(|r| r.selection_kind == SelectionKind::Approved));
+    assert!(
+        s.registrations()
+            .unwrap()
+            .iter()
+            .all(|r| r.selection_kind == SelectionKind::Approved)
+    );
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Enrolled).unwrap();
-    assert!(matches!(s.delete_selection(SelectionKind::Approved), Err(Error::SelectionHasModifiedEntries)));
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Pending).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
+    assert!(matches!(
+        s.delete_selection(SelectionKind::Approved),
+        Err(Error::SelectionHasModifiedEntries)
+    ));
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Pending,
+    )
+    .unwrap();
     s.delete_selection(SelectionKind::Approved).unwrap();
     assert!(s.registrations().unwrap().is_empty());
     assert!(s.calls().unwrap().is_empty());
     assert!(s.courses().unwrap().is_empty());
-    assert!(matches!(s.delete_selection(SelectionKind::Approved), Err(Error::SelectionNotFound)));
+    assert!(matches!(
+        s.delete_selection(SelectionKind::Approved),
+        Err(Error::SelectionNotFound)
+    ));
     // Pode importar de novo.
-    s.load_selection(SelectionKind::Approved, 2027, &data("approved_small.csv")).unwrap();
+    s.load_selection(SelectionKind::Approved, 2027, &data("approved_small.csv"))
+        .unwrap();
 }
 
 #[test]
 fn waitlist_cannot_be_deleted_after_being_called() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
     let call = first_call(&s);
-    set(&mut s, call, "Aluno 01", EntryKind::Initial, Outcome::Absent).unwrap();
+    set(
+        &mut s,
+        call,
+        "Aluno 01",
+        EntryKind::Initial,
+        Outcome::Absent,
+    )
+    .unwrap();
     for n in ["Aluno 02", "Aluno 03", "Aluno 04"] {
         set(&mut s, call, n, EntryKind::Initial, Outcome::Enrolled).unwrap();
     }
     s.close_call(call).unwrap();
     s.create_call().unwrap();
-    assert!(matches!(s.delete_selection(SelectionKind::Waitlist), Err(Error::WaitlistAlreadyCalled)));
+    assert!(matches!(
+        s.delete_selection(SelectionKind::Waitlist),
+        Err(Error::WaitlistAlreadyCalled)
+    ));
 }
 
 #[test]
@@ -377,23 +691,48 @@ fn reports_and_export() {
     let dir = tempfile::tempdir().unwrap();
     for list in CallList::ALL {
         for slot in TimeSlot::ALL {
-            let p = dir.path().join(format!("{}-{}.pdf", list.file_stem(), slot.as_str()));
+            let p = dir
+                .path()
+                .join(format!("{}-{}.pdf", list.file_stem(), slot.as_str()));
             reports::write_call_list(&s, list, call, slot, 1, &p).unwrap();
             assert!(std::fs::read(&p).unwrap().starts_with(b"%PDF-"));
         }
     }
-    let doc = reports::call_list_document(&s, CallList::Website, call, TimeSlot::Morning, 1).unwrap();
+    let doc =
+        reports::call_list_document(&s, CallList::Website, call, TimeSlot::Morning, 1).unwrap();
     assert!(!doc.landscape);
-    assert_eq!(doc.header[1].cols[0].1.text, "CHAMADA REGULAR - 2026 - 1o. Semestre");
+    assert_eq!(
+        doc.header[1].cols[0].1.text,
+        "CHAMADA REGULAR - 2026 - 1o. Semestre"
+    );
     assert_eq!(doc.header[3].cols[0].1.text, "TURNO: MATUTINO");
     // Matutino tem 10 vagas (5 por semestre): os três aprovados são do 1º.
-    let names: Vec<String> = doc.blocks[0].rows[2..].iter().map(|r| r.cols[1].1.text.clone()).collect();
+    let names: Vec<String> = doc.blocks[0].rows[2..]
+        .iter()
+        .map(|r| r.cols[1].1.text.clone())
+        .collect();
     assert_eq!(names, ["João Silva", "Maria Santos", "Carlos Ferreira"]);
     assert_eq!(doc.blocks[0].rows[2].cols[2].1.text, "900,00");
 
-    set(&mut s, call, "João Silva", EntryKind::Initial, Outcome::Enrolled).unwrap();
+    set(
+        &mut s,
+        call,
+        "João Silva",
+        EntryKind::Initial,
+        Outcome::Enrolled,
+    )
+    .unwrap();
     let att = reports::attendance_document(&s, TimeSlot::Morning, 1).unwrap();
-    assert_eq!(att.header[0].cols[0].1.text, format!("LISTA DE PRESENÇA - {} 2026.1", s.selection(SelectionKind::Approved).unwrap().unwrap().institution));
+    assert_eq!(
+        att.header[0].cols[0].1.text,
+        format!(
+            "LISTA DE PRESENÇA - {} 2026.1",
+            s.selection(SelectionKind::Approved)
+                .unwrap()
+                .unwrap()
+                .institution
+        )
+    );
     assert_eq!(att.blocks.len(), 1);
     assert_eq!(att.blocks[0].rows.len(), 3);
 
@@ -403,7 +742,12 @@ fn reports_and_export() {
     let mut lines = text.lines();
     assert!(lines.next().unwrap().starts_with("CPF,NOME,NOME_SOCIAL"));
     let row = lines.next().unwrap();
-    assert!(row.contains("João Silva") && row.contains("Matriculado") && row.contains("Matutino") && row.ends_with(",1"));
+    assert!(
+        row.contains("João Silva")
+            && row.contains("Matriculado")
+            && row.contains("Matutino")
+            && row.ends_with(",1")
+    );
     assert!(lines.next().is_none());
 }
 
@@ -413,7 +757,8 @@ fn backup_restore_and_destroy() {
     let db_path = dir.path().join("sisu.db");
     let backup_path = dir.path().join("backup.db");
     let mut s = Sisu::open(&db_path).unwrap();
-    s.load_selection(SelectionKind::Approved, 2026, &data("approved_small.csv")).unwrap();
+    s.load_selection(SelectionKind::Approved, 2026, &data("approved_small.csv"))
+        .unwrap();
     s.backup(&backup_path).unwrap();
     // Backup por cima de um arquivo existente também funciona.
     s.backup(&backup_path).unwrap();
@@ -447,17 +792,31 @@ fn same_person_in_both_lists_is_one_candidate() {
     let approved = std::fs::read_to_string(data("approved_promotion.csv")).unwrap();
     let waitlist = std::fs::read_to_string(data("waitlist_promotion.csv")).unwrap();
     // Aluno 05 na espera passa a ter o CPF e a inscrição do Aluno 01.
-    let waitlist = waitlist.replace("300000000005", "300000000001").replace("90000000005", "90000000001");
+    let waitlist = waitlist
+        .replace("300000000005", "300000000001")
+        .replace("90000000005", "90000000001");
     std::fs::write(dir.path().join("a.csv"), approved).unwrap();
     std::fs::write(dir.path().join("w.csv"), waitlist).unwrap();
     let mut s = Sisu::open_in_memory().unwrap();
-    s.load_selection(SelectionKind::Approved, 2026, &dir.path().join("a.csv")).unwrap();
-    s.load_selection(SelectionKind::Waitlist, 2026, &dir.path().join("w.csv")).unwrap();
+    s.load_selection(SelectionKind::Approved, 2026, &dir.path().join("a.csv"))
+        .unwrap();
+    s.load_selection(SelectionKind::Waitlist, 2026, &dir.path().join("w.csv"))
+        .unwrap();
     let regs = s.registrations().unwrap();
-    let same: Vec<&Registration> = regs.iter().filter(|r| r.candidate.cpf == "90000000001").collect();
+    let same: Vec<&Registration> = regs
+        .iter()
+        .filter(|r| r.candidate.cpf == "90000000001")
+        .collect();
     assert_eq!(same.len(), 2);
     assert_eq!(same[0].candidate.id, same[1].candidate.id);
     // Excluir a espera mantém o candidato da lista de aprovados.
     s.delete_selection(SelectionKind::Waitlist).unwrap();
-    assert_eq!(s.registrations().unwrap().iter().filter(|r| r.candidate.cpf == "90000000001").count(), 1);
+    assert_eq!(
+        s.registrations()
+            .unwrap()
+            .iter()
+            .filter(|r| r.candidate.cpf == "90000000001")
+            .count(),
+        1
+    );
 }

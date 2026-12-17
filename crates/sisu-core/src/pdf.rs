@@ -38,7 +38,13 @@ pub struct Text {
 
 impl Text {
     pub fn new(text: impl Into<String>) -> Self {
-        Text { text: text.into(), size: 10.0, bold: false, align: Align::Left, top: 0.0 }
+        Text {
+            text: text.into(),
+            size: 10.0,
+            bold: false,
+            align: Align::Left,
+            top: 0.0,
+        }
     }
     pub fn bold(mut self) -> Self {
         self.bold = true;
@@ -67,7 +73,10 @@ pub struct Row {
 
 impl Row {
     pub fn text(height: f32, text: Text) -> Self {
-        Row { height, cols: vec![(12, text)] }
+        Row {
+            height,
+            cols: vec![(12, text)],
+        }
     }
     pub fn cols(height: f32, cols: Vec<(u8, Text)>) -> Self {
         Row { height, cols }
@@ -112,7 +121,9 @@ pub fn text_width(text: &str, size: f32, bold: bool) -> f32 {
         .chars()
         .map(|c| {
             let c = if to_win_ansi(c) == b'?' { '?' } else { c };
-            face.glyph_index(c).and_then(|g| face.glyph_hor_advance(g)).unwrap_or(0) as f32
+            face.glyph_index(c)
+                .and_then(|g| face.glyph_hor_advance(g))
+                .unwrap_or(0) as f32
         })
         .sum();
     units / upem * size
@@ -190,7 +201,11 @@ struct PageWriter {
 
 impl PageWriter {
     fn new(width: f32, height: f32) -> Self {
-        PageWriter { width, content: Content::new(), y: height - MARGIN_MM * MM }
+        PageWriter {
+            width,
+            content: Content::new(),
+            y: height - MARGIN_MM * MM,
+        }
     }
 
     fn remaining(&self) -> f32 {
@@ -242,7 +257,12 @@ pub fn render(doc: &Document) -> Vec<u8> {
     let mut page_top = new_page(&mut pages);
 
     for block in &doc.blocks {
-        let keep_h: f32 = block.rows.iter().take(block.keep.max(1)).map(|r| r.height * MM).sum();
+        let keep_h: f32 = block
+            .rows
+            .iter()
+            .take(block.keep.max(1))
+            .map(|r| r.height * MM)
+            .sum();
         let page = pages.last().unwrap();
         let fresh = (page.y - page_top).abs() < 0.01;
         if page.remaining() < keep_h && !fresh {
@@ -270,9 +290,15 @@ pub fn render(doc: &Document) -> Vec<u8> {
         next += 2;
     }
     pdf.catalog(catalog).pages(tree);
-    pdf.pages(tree).kids(page_ids.iter().copied()).count(pages.len() as i32);
-    pdf.type1_font(regular).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
-    pdf.type1_font(bold).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
+    pdf.pages(tree)
+        .kids(page_ids.iter().copied())
+        .count(pages.len() as i32);
+    pdf.type1_font(regular)
+        .base_font(Name(b"Helvetica"))
+        .encoding_predefined(Name(b"WinAnsiEncoding"));
+    pdf.type1_font(bold)
+        .base_font(Name(b"Helvetica-Bold"))
+        .encoding_predefined(Name(b"WinAnsiEncoding"));
     for (i, page) in pages.into_iter().enumerate() {
         let mut p = pdf.page(page_ids[i]);
         p.media_box(Rect::new(0.0, 0.0, width, height));
@@ -318,9 +344,18 @@ mod tests {
     fn paginates_and_repeats_header() {
         let header = vec![Row::text(7.0, Text::new("CABECALHO").bold().center())];
         let rows: Vec<Row> = (0..200)
-            .map(|i| Row::cols(5.0, vec![(1, Text::new(i.to_string())), (11, Text::new("Nome"))]))
+            .map(|i| {
+                Row::cols(
+                    5.0,
+                    vec![(1, Text::new(i.to_string())), (11, Text::new("Nome"))],
+                )
+            })
             .collect();
-        let doc = Document { landscape: false, header, blocks: vec![Block { rows, keep: 3 }] };
+        let doc = Document {
+            landscape: false,
+            header,
+            blocks: vec![Block { rows, keep: 3 }],
+        };
         let bytes = render(&doc);
         assert!(bytes.starts_with(b"%PDF-"));
         let text = String::from_utf8_lossy(&bytes);

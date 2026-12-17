@@ -50,7 +50,12 @@ fn title_row(quota: &str) -> Row {
 
 /// Inscrições de uma chamada, num turno e semestre, agrupadas por cota. Os
 /// convites de adiantamento recusados não entram.
-fn call_groups(sisu: &Sisu, call_id: i64, slot: TimeSlot, semester: i64) -> Result<Vec<(Course, Vec<Registration>)>> {
+fn call_groups(
+    sisu: &Sisu,
+    call_id: i64,
+    slot: TimeSlot,
+    semester: i64,
+) -> Result<Vec<(Course, Vec<Registration>)>> {
     let entries = sisu.call_entries(call_id)?;
     let mut groups: Vec<(Course, Vec<Registration>)> = Vec::new();
     for course in sisu.courses()?.into_iter().filter(|c| c.time_slot == slot) {
@@ -59,7 +64,8 @@ fn call_groups(sisu: &Sisu, call_id: i64, slot: TimeSlot, semester: i64) -> Resu
             .filter(|e| {
                 e.entry.semester == semester
                     && e.registration.course.id == course.id
-                    && !(e.entry.kind == EntryKind::Promotion && e.entry.outcome == Outcome::Declined)
+                    && !(e.entry.kind == EntryKind::Promotion
+                        && e.entry.outcome == Outcome::Declined)
             })
             .map(|e| e.registration.clone())
             .collect();
@@ -72,7 +78,13 @@ fn call_groups(sisu: &Sisu, call_id: i64, slot: TimeSlot, semester: i64) -> Resu
     Ok(groups)
 }
 
-pub fn call_list_document(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeSlot, semester: i64) -> Result<Document> {
+pub fn call_list_document(
+    sisu: &Sisu,
+    list: CallList,
+    call_id: i64,
+    slot: TimeSlot,
+    semester: i64,
+) -> Result<Document> {
     if semester != 1 && semester != 2 {
         return Err(Error::InvalidSemester);
     }
@@ -82,14 +94,25 @@ pub fn call_list_document(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeS
     let (kind_label, selection_kind) = if call.number == 1 {
         ("CHAMADA REGULAR".to_string(), SelectionKind::Approved)
     } else {
-        (format!("LISTA DE ESPERA {}", call.number - 1), SelectionKind::Waitlist)
+        (
+            format!("LISTA DE ESPERA {}", call.number - 1),
+            SelectionKind::Waitlist,
+        )
     };
-    let approved = sisu.selection(SelectionKind::Approved)?.ok_or(Error::SelectionNotFound)?;
+    let approved = sisu
+        .selection(SelectionKind::Approved)?
+        .ok_or(Error::SelectionNotFound)?;
     let selection = sisu.selection(selection_kind)?.unwrap_or(approved);
 
     let header = vec![
         Row::text(7.0, header_style(selection.institution.clone())),
-        Row::text(7.0, header_style(format!("{kind_label} - {} - {semester}o. Semestre", selection.year))),
+        Row::text(
+            7.0,
+            header_style(format!(
+                "{kind_label} - {} - {semester}o. Semestre",
+                selection.year
+            )),
+        ),
         Row::text(7.0, header_style(selection.degree.clone())),
         Row::text(7.0, header_style(format!("TURNO: {}", slot.upper_label()))),
     ];
@@ -100,7 +123,12 @@ pub fn call_list_document(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeS
             false,
             Row::cols(
                 10.0,
-                vec![(1, head("ORDEM")), (7, head("NOME DO CANDIDATO")), (1, head("NOTA")), (3, head("INSCRIÇÃO DO ENEM"))],
+                vec![
+                    (1, head("ORDEM")),
+                    (7, head("NOME DO CANDIDATO")),
+                    (1, head("NOTA")),
+                    (3, head("INSCRIÇÃO DO ENEM")),
+                ],
             ),
         ),
         CallList::Enrollment => (
@@ -145,10 +173,22 @@ pub fn call_list_document(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeS
                     match list {
                         CallList::Website => vec![(1, order), (7, name), (1, score), (3, id)],
                         CallList::Enrollment => {
-                            vec![(1, order), (5, name), (1, score), (2, id), (5, Text::new("_".repeat(30)))]
+                            vec![
+                                (1, order),
+                                (5, name),
+                                (1, score),
+                                (2, id),
+                                (5, Text::new("_".repeat(30))),
+                            ]
                         }
                         CallList::Email => {
-                            vec![(1, order), (5, name), (1, score), (2, id), (5, Text::new(r.candidate.email.clone()))]
+                            vec![
+                                (1, order),
+                                (5, name),
+                                (1, score),
+                                (2, id),
+                                (5, Text::new(r.candidate.email.clone())),
+                            ]
                         }
                     },
                 ));
@@ -157,18 +197,27 @@ pub fn call_list_document(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeS
         })
         .collect();
 
-    Ok(Document { landscape, header, blocks })
+    Ok(Document {
+        landscape,
+        header,
+        blocks,
+    })
 }
 
 /// Lista de presença dos matriculados de um semestre e turno.
 pub fn attendance_document(sisu: &Sisu, slot: TimeSlot, semester: i64) -> Result<Document> {
-    let selection = sisu.selection(SelectionKind::Approved)?.ok_or(Error::SelectionNotFound)?;
+    let selection = sisu
+        .selection(SelectionKind::Approved)?
+        .ok_or(Error::SelectionNotFound)?;
     let enrolled = sisu.enrolled(slot, semester)?;
     let left = |s: String| Text::new(s).size(11.0).bold();
     let header = vec![
         Row::text(
             7.0,
-            header_style(format!("LISTA DE PRESENÇA - {} {}.{semester}", selection.institution, selection.year)),
+            header_style(format!(
+                "LISTA DE PRESENÇA - {} {}.{semester}",
+                selection.institution, selection.year
+            )),
         ),
         Row::text(7.0, header_style(format!("TURNO: {}", slot.upper_label()))),
         Row::text(7.0, left("DISCIPLINA:".into())),
@@ -177,11 +226,18 @@ pub fn attendance_document(sisu: &Sisu, slot: TimeSlot, semester: i64) -> Result
     ];
     let list_header = Row::cols(
         10.0,
-        vec![(1, Text::new("Seq.").bold()), (5, Text::new("Nome").bold()), (6, Text::new("Assinatura").bold())],
+        vec![
+            (1, Text::new("Seq.").bold()),
+            (5, Text::new("Nome").bold()),
+            (6, Text::new("Assinatura").bold()),
+        ],
     );
     let mut blocks = Vec::new();
     for course in sisu.courses()?.into_iter().filter(|c| c.time_slot == slot) {
-        let regs: Vec<&Registration> = enrolled.iter().filter(|r| r.course.id == course.id).collect();
+        let regs: Vec<&Registration> = enrolled
+            .iter()
+            .filter(|r| r.course.id == course.id)
+            .collect();
         if regs.is_empty() {
             continue;
         }
@@ -198,10 +254,21 @@ pub fn attendance_document(sisu: &Sisu, slot: TimeSlot, semester: i64) -> Result
         }
         blocks.push(Block { rows, keep: 3 });
     }
-    Ok(Document { landscape: true, header, blocks })
+    Ok(Document {
+        landscape: true,
+        header,
+        blocks,
+    })
 }
 
-pub fn write_call_list(sisu: &Sisu, list: CallList, call_id: i64, slot: TimeSlot, semester: i64, path: &Path) -> Result<()> {
+pub fn write_call_list(
+    sisu: &Sisu,
+    list: CallList,
+    call_id: i64,
+    slot: TimeSlot,
+    semester: i64,
+    path: &Path,
+) -> Result<()> {
     let doc = call_list_document(sisu, list, call_id, slot, semester)?;
     std::fs::write(path, render(&doc))?;
     Ok(())
