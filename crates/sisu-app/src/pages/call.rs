@@ -96,6 +96,7 @@ pub fn render(
     let semester = st.semester;
     let query = fold(st.search.read(cx).value().trim());
     let first_closed = app.data.semester(1).is_some_and(|s| s.is_closed());
+    let second_closed = app.data.semester(2).is_some_and(|s| s.is_closed());
 
     // Linhas do semestre escolhido, agrupadas por curso.
     let mut entries: Vec<CallEntryDetail> = app
@@ -135,7 +136,7 @@ pub fn render(
             .iter()
             .filter(|e| e.registration.course.id == course.id)
             .collect();
-        let promotion = if semester == 1 && is_open && !first_closed {
+        let promotion = if semester == 1 && is_open && !first_closed && !second_closed {
             app.data
                 .promotions
                 .iter()
@@ -479,6 +480,11 @@ pub fn render(
     if semester == 1 && is_open && first_closed {
         info = Some(ui::muted(
             "O 1º semestre está fechado: não dá para subir alunos do 2º.",
+            cx,
+        ));
+    } else if is_open && second_closed {
+        info = Some(ui::muted(
+            "O 2º semestre está fechado: ninguém do 2º é convidado a subir, porque a vaga que ele deixaria lá não seria preenchida. As vagas livres do 1º vão para a lista de espera.",
             cx,
         ));
     } else if semester == 2 && is_open {

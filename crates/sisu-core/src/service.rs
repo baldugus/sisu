@@ -895,10 +895,13 @@ impl Sisu {
     }
 
     /// Vagas do 1º semestre por curso na chamada aberta e quem pode subir.
-    /// Só lista cursos com vaga livre no 1º semestre.
+    /// Só lista cursos com vaga livre no 1º semestre, e nada se algum dos
+    /// semestres estiver fechado.
     pub fn promotion_options(&self, call_id: i64) -> Result<Vec<PromotionOptions>> {
         let call = q_call(&self.conn, call_id)?;
-        if call.status != CallStatus::Calling || q_semester_closures(&self.conn)?[0].is_some() {
+        if call.status != CallStatus::Calling
+            || q_semester_closures(&self.conn)?.iter().any(Option::is_some)
+        {
             return Ok(vec![]);
         }
         let occupancy = q_occupancy(&self.conn)?;
@@ -931,8 +934,14 @@ impl Sisu {
     pub fn offer_promotion(&mut self, call_id: i64, registration_id: i64) -> Result<()> {
         let tx = self.conn.transaction()?;
         open_call_for(&tx, call_id)?;
-        if q_semester_closures(&tx)?[0].is_some() {
+        let closures = q_semester_closures(&tx)?;
+        if closures[0].is_some() {
             return Err(Error::FirstSemesterClosed);
+        }
+        // Quem sobe deixa a vaga do 2º para a próxima chamada; com o 2º
+        // fechado ela ficaria vazia de vez (decisão do Gus, 18/12/2026).
+        if closures[1].is_some() {
+            return Err(Error::SecondSemesterClosed);
         }
         if !q_promotable(&tx)?.iter().any(|r| r.id == registration_id) {
             q_registration(&tx, registration_id)?;
@@ -990,8 +999,14 @@ impl Sisu {
             "WHERE s.kind = 'waitlist' AND NOT EXISTS (SELECT 1 FROM call_entries ce WHERE ce.registration_id = r.id)",
             [],
         )?;
-        // Com o 1º semestre fechado ninguém sobe.
-        let promotable = if open[0] { q_promotable(conn)? } else { vec![] };
+        // Só há convites com os dois semestres abertos: com o 1º fechado não
+        // há para onde subir; com o 2º fechado a vaga que o aluno deixa lá
+        // nunca seria preenchida (decisão do Gus, 18/12/2026).
+        let promotable = if open[0] && open[1] {
+            q_promotable(conn)?
+        } else {
+            vec![]
+        };
         let input: Vec<allocation::Course> = courses
             .iter()
             .map(|c| allocation::Course {

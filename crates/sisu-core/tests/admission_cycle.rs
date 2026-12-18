@@ -475,6 +475,40 @@ fn closed_first_semester_sends_waitlist_only_to_second() {
     assert_eq!(s.preview_call().unwrap().courses[0].vacancies, [1, 1]);
 }
 
+/// Fechar o 2º semestre: ninguém do 2º é convidado a subir, porque a vaga
+/// que ele deixaria lá não seria preenchida; a espera fica com a vaga do 1º.
+#[test]
+fn closed_second_semester_stops_invitations() {
+    let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));
+    let call = first_call(&s);
+    for (name, outcome) in [
+        ("Aluno 01", Outcome::Enrolled),
+        ("Aluno 02", Outcome::Absent),
+        ("Aluno 03", Outcome::Absent),
+        ("Aluno 04", Outcome::Enrolled),
+    ] {
+        set(&mut s, call, name, EntryKind::Initial, outcome).unwrap();
+    }
+    s.close_call(call).unwrap();
+    // Com os dois abertos, a vaga do 1º vai primeiro para o aluno do 2º.
+    let plan = s.preview_call().unwrap();
+    assert_eq!(plan.promotions(), 1);
+
+    s.close_semester(2).unwrap();
+    let plan = s.preview_call().unwrap();
+    assert_eq!(plan.courses[0].vacancies, [1, 0]);
+    assert_eq!(plan.promotions(), 0);
+    assert_eq!(plan.waitlist(1), 1);
+    assert_eq!(plan.waitlist(2), 0);
+
+    let call2 = s.create_call().unwrap();
+    assert!(s.promotion_options(call2.id).unwrap().is_empty());
+    assert!(matches!(
+        s.offer_promotion(call2.id, reg_id(&s, "Aluno 04")),
+        Err(Error::SecondSemesterClosed)
+    ));
+}
+
 #[test]
 fn next_call_invites_second_semester_and_withdraw() {
     let mut s = sisu_with("approved_promotion.csv", Some("waitlist_promotion.csv"));

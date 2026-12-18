@@ -119,6 +119,10 @@ pub enum Error {
     #[error("O 1º semestre está fechado.")]
     FirstSemesterClosed,
     #[error(
+        "O 2º semestre está fechado: quem subisse deixaria no 2º uma vaga que nenhuma chamada preenche."
+    )]
+    SecondSemesterClosed,
+    #[error(
         "Só alunos matriculados no 2º semestre, que nunca recusaram subir, podem ser convidados."
     )]
     PromotionNotAllowed,
