@@ -1,0 +1,5 @@
+# O GPUI (gpui-macros 0.3) usa recursos da biblioteca padrão estabilizados no
+# Rust 1.100; versões anteriores não compilam o app.
+[toolchain]
+channel = "1.100"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,16 @@
+[package]
+name = "sisu-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Domínio, banco de dados e relatórios do SISU (sem interface)."
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+csv = "1.3"
+thiserror = "2"
+pdf-writer = "0.16"
+ttf-parser = "0.25"
+
+[dev-dependencies]
+tempfile = "3"

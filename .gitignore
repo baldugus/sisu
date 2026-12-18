@@ -1,8 +1,5 @@
-/build/bin
+/target
 tmp
-/node_modules
-/frontend/dist
 *.sqlite
-!/database/migrations/*.sqlite
-.golangci.yml
+*.db
 mise.toml

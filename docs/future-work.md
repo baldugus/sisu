@@ -1,28 +1,19 @@
 # Future Work
 
-Design-improvement backlog from a code review. Roughly ordered by leverage;
-tackle one at a time. None are blocking — the app works today.
+Open items and questions for the Rust version. None are blocking.
 
-> Shipped (removed from this list): the Wails boundary typing and the HTTP-status-code result
-> type — bound `App` methods now return concrete typed values + `error`; and the alias-method
-> cleanup — the bound API now uses one vocabulary (`Registration`, `Call`, `Waitlist`) with no
-> aliases. See `CLAUDE.md` for the current contract. The semester-split policy was also
-> extracted out of the CSV parser into `types.Course.SemesterForRanking`, with even seat counts
-> enforced by the `types.Seats` value type.
->
-> Decided against: auto-splitting odd seat counts (Semester 1 taking the extra seat). An odd
-> seat count keeps failing the import with `ErrOddSeatsCount` on purpose.
+## 1. Moving data from the Go version
 
-## 1. (Open question) Make semester creation explicit, not a side effect
+The app refuses databases created by the Go version (different schema) and uses a new file name, so both can coexist. If a cycle is ever in progress when switching, a one-off importer from the old schema (selections, registrations, calls, enrolled/absent, `declined_promotion`) would be needed. Today the path is to re-import the CSVs.
 
-- **Problem:** Both semesters are auto-created whenever an approved selection is imported. This couples "I have an approved CSV" with "this year has exactly two intakes." Works for the current institution; the model would lie if a year ever had a single intake.
-- **Where:** `commands/load_selection.go` (find-or-create sem 1 & 2, lines 47-75).
-- **Fix:** Mostly a design question to revisit if single-intake years ever happen. Option: create semesters from an explicit action rather than as an import side effect. No action needed unless the requirement appears.
-- **Effort:** N/A (decision, not a task).
+## 2. (Open question) Single-intake years
 
-## 2. Small cleanup: `FindOrCreateSemester` helper
+Both semesters always exist and an approved import splits every course 50/50 by ranking (odd seat counts are rejected on purpose). If a year ever has a single intake, semester creation would need to become explicit.
 
-- **Problem:** `commands/load_selection.go` lines 47-75 copy-pastes the same ~15-line find-or-create block for Semester 1 and Semester 2.
-- **Where:** `commands/load_selection.go:47-75`.
-- **Fix:** Extract `FindOrCreateSemester(tx qrm.DB, year, number int32) (int32, error)` and call it twice. Halves the block.
-- **Effort:** Trivial.
+## 3. Packaging
+
+`cargo build --release` produces a single binary per platform. There is no installer, app icon wiring or code signing yet (`crates/sisu-app/assets/appicon.png` is the old icon, unused). Builds were only exercised on Linux.
+
+## 4. GUI tests
+
+The domain is covered by integration tests; the GPUI screens are only checked by hand. GPUI has a test harness (`gpui::TestAppContext`) that could drive `SisuApp` for a few smoke tests.

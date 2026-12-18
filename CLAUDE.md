@@ -4,389 +4,90 @@ This document provides guidelines for AI coding agents working on the SISU codeb
 
 ## Project Overview
 
-SISU is a full-stack desktop application for managing student admissions from Brazil's SiSU (Sistema de Selecao Unificada). It uses:
-- **Backend**: Go 1.26+ with Wails v2 framework
-- **Frontend**: React 18 + TypeScript + Vite — lives in `frontend/` in this same repository (monorepo; formerly the `sisu-frontend` submodule)
-- **Database**: SQLite with go-jet for queries and golang-migrate for migrations
-- **UI**: Tailwind CSS v4 + shadcn/ui (migration off Material Tailwind is complete)
+SISU is a desktop application for managing student admissions from Brazil's SiSU (Sistema de Seleção Unificada). It is a Rust workspace with two crates:
+
+- **`crates/sisu-core`** — domain, allocation rule, SQLite storage, CSV import, PDF and CSV reports. No GUI dependency; everything here is testable without a window.
+- **`crates/sisu-app`** — the GPUI desktop app (binary `sisu`), built on `gpui-kit` (re-exports Zed's `gpui` and `gpui-component`).
+
+Messages and UI are in Portuguese (pt-BR). Code comments are in Portuguese too.
 
 ## Build/Development Commands
 
-### Backend (Go)
-
-#### Linting
-
-**Important**: Always run linters before building or committing code.
-
 ```bash
-# Format Go code (run first)
-gofmt -w .
-
-# Go linting (golangci-lint)
-golangci-lint run
-
-# Same lint as CI (golangci-lint v2; config lives in .github/ since the root .golangci.yml is gitignored)
-golangci-lint run --config .github/golangci.yml
-
-# Known nolint directives used: funlen, tagalign, mnd, godox, varnamelen, exhaustruct, lll, wrapcheck
+cargo fmt --all                                   # format (run first)
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                            # all tests
+cargo test -p sisu-core --test admission_cycle    # integration tests only
+cargo test -p sisu-core promotion                 # tests whose name matches
+cargo run -p sisu-app                             # run the app
+cargo run -p sisu-app -- -d /tmp/x.db -l debug    # other database, debug log
+cargo run -p sisu-core --example demo -- /tmp/demo.db [importado|chamada|espera|previa]
 ```
 
-#### Generate, Test and Build
+CI (`.github/workflows/ci.yml`) runs fmt `--check`, clippy with `-D warnings` and tests on Linux, and tests plus a release build and the NSIS installer (`build/windows/installer/sisu.nsi`) on Windows. On Linux the GUI crate needs the system packages listed in `README.md` even to compile. The toolchain is pinned in `rust-toolchain.toml` (1.100; gpui-macros needs it).
 
-```bash
-# Run development server (frontend + backend with hot reload)
-wails dev
-
-# Build production binary
-wails build
-
-# Run all Go tests
-# (main.go embeds frontend/dist — run `cd frontend && npm run build` once first,
-# otherwise the root package fails with "pattern all:frontend/dist: no matching files found")
-go test ./...
-
-# Run tests in a specific package
-go test ./csvparser
-go test ./database
-go test ./commands
-
-# Run a single test by name
-go test -run TestParseCSVFile ./csvparser
-go test -v -run TestParse ./csvparser
-
-# Run tests with verbose output
-go test -v ./...
-
-# Generate code (enums using go-enum)
-go generate ./...
-```
-
-### Frontend (Node.js)
-
-```bash
-# Install dependencies (run from frontend/ directory)
-cd frontend && npm install
-
-# Run frontend dev server (usually run via wails dev)
-cd frontend && npm run dev
-
-# Build frontend for production
-cd frontend && npm run build
-
-# Type check
-cd frontend && npx tsc --noEmit
-```
+App flags: `-d/--db-file`, `-o/--log-file`, `-l/--log-level`. Defaults: `<config>/sisu/sisu2.db` and `<config>/sisu/sisu.log`.
 
 ## Project Structure
 
 ```
-sisu/
-├── main.go              # Application entry point
-├── app.go               # Wails app struct and API methods exposed to frontend
-├── commands/            # Command pattern implementations
-├── csvparser/           # CSV parsing for SiSU data files
-├── database/            # Database layer (go-jet queries, migrations)
-│   ├── migrations/      # SQL migration files
-│   └── .gen/            # Generated go-jet code (do not edit manually)
-├── pdfbuilder/          # PDF report generation
-├── types/               # Domain types and enums
-├── testutil/            # Test fixtures, helpers, and assertions for integration tests
-└── frontend/            # React/TypeScript frontend (see frontend/CLAUDE.md)
-    ├── src/
-    │   ├── components/  # Reusable UI components (Tailwind v4 + shadcn/ui)
-    │   ├── pages/       # Page components (Portuguese names, e.g. Painel, Chamadas, Dados)
-    │   ├── hooks/       # Custom React hooks
-    │   ├── lib/         # Frontend utilities (e.g. wailsCall wrapper)
-    │   └── mocks/       # Mock backend for frontend-only dev
-    └── wailsjs/         # Auto-generated Wails JS bindings (do not edit)
+crates/sisu-core/
+  src/model.rs       domain types (Selection, Course, Candidate, Registration, Call, CallEntry, enums, Score)
+  src/error.rs       Error enum; Display strings are the pt-BR messages shown to the user
+  src/csv_import.rs  SiSU CSV parser (one file per list, `;` separated, UTF-8 with optional BOM, like the Go parser)
+  src/allocation.rs  pure rule: who a new call calls from the waitlist
+  src/db.rs          schema (PRAGMA user_version), open/migrate, legacy-database check
+  src/service.rs     `Sisu`: every operation, each in one transaction
+  src/reports.rs     call lists (site / enrollment / e-mail), attendance list, enrolled CSV
+  src/pdf.rs         small PDF table writer over pdf-writer
+  src/export.rs      CSV export
+  assets/            Liberation Sans fonts embedded in the PDFs (OFL, license alongside)
+  tests/             integration tests + CSV fixtures
+  examples/demo.rs   builds a demo database at a chosen stage
+crates/sisu-app/
+  src/main.rs        window setup
+  src/cli.rs         flags, default paths, logging
+  src/app.rs         `SisuApp`: navigation, snapshot reload, run/confirm/notify, file dialogs
+  src/ui.rs          shared widgets (cards, tags, table rows, chips)
+  src/pages/         dashboard, candidates, calls (list + preview), call (roster), registration, reports, data
 ```
 
 ## Code Style Guidelines
 
-### Go
-
-#### Imports
-- Group imports: stdlib, external packages, internal packages (separated by blank lines)
-- Use the module path `github.com/baldugus/sisu` for internal imports
-
-```go
-import (
-    "context"
-    "errors"
-    "fmt"
-
-    "github.com/go-jet/jet/v2/sqlite"
-    "go.uber.org/zap"
-
-    "github.com/baldugus/sisu/database"
-    "github.com/baldugus/sisu/types"
-)
-```
-
-#### Naming Conventions
-- Types: PascalCase (`Selection`, `ParsedCsv`, `LoadSelectionCommand`)
-- Functions/Methods: PascalCase for exported, camelCase for unexported
-- Variables: camelCase (`parsedCsv`, `selectionRepo`)
-- Constants: PascalCase for exported errors, camelCase otherwise
-- Acronyms: Keep capitalized when at start (`ID`, `CPF`, `CSV`), lowercase otherwise (`selectionID`)
-
-#### Error Handling
-- Use custom error types as structs implementing the `error` interface
-- Wrap errors with context using `fmt.Errorf("context: %w", err)`
-- Use `errors.As()` for type checking, `errors.Is()` for value checking
-- Return errors early, avoid deep nesting
-
-```go
-// Custom error type pattern
-type ErrFileNotFound struct {
-    Path string
-    Err  error
-}
-
-func (e *ErrFileNotFound) Error() string {
-    return fmt.Sprintf("file not found: %s", e.Path)
-}
-
-// Error wrapping pattern
-if err != nil {
-    return fmt.Errorf("fetch selection kind: %w", err)
-}
-```
-
-#### Comments
-- When commenting out more than 5 sequential lines, use block comments (`/* */`) instead of line comments (`//`)
-
-#### Structs
-- Use JSON tags for API responses: `json:"fieldName"`
-- Use CSV tags for parsing: `csv:"COLUMN_NAME"`
-- Align struct tags when practical
-
-#### Testing
-- Use table-driven tests with descriptive names
-- Test files: `*_test.go` in the same package
-- Use `t.Helper()` in test helper functions
-- Test data goes in `testdata/` subdirectories
-
-```go
-func TestParse(t *testing.T) {
-    tests := []struct {
-        name        string
-        input       string
-        wantLen     int
-        expectedErr func(error) bool
-    }{
-        {
-            name:    "valid CSV with data",
-            input:   "header1;header2\nvalue1;value2",
-            wantLen: 1,
-        },
-    }
-    for _, tt := range tests {
-        t.Run(tt.name, func(t *testing.T) {
-            // test logic
-        })
-    }
-}
-```
-
-### TypeScript/React
-
-#### Imports
-- React imports first, then external libraries, then local imports
-- Use named exports from barrel files (index.tsx)
-
-```typescript
-import { Route, Routes } from "react-router-dom";
-import { Toaster } from "react-hot-toast";
-
-import { NavBar, SideBar } from "./components";
-import { HomePage, ApprovedPage } from "./pages";
-```
-
-#### Naming Conventions
-- Components: PascalCase (`DataImportBox`, `NavBar`)
-- Props interfaces: `I{ComponentName}` or descriptive type (`IDataImportBox`)
-- Functions: camelCase
-- Files: PascalCase for components (`DataImportBox.tsx`), lowercase for utilities
-
-#### Component Structure
-- Functional components with arrow functions
-- Props destructured in function signature
-- Tailwind CSS for styling (utility-first)
-
-```typescript
-type IDataImportBox = {
-  dataType: "inscritos" | "aprovados";
-  text: string;
-  mockHasData: boolean;
-  actionfunction: () => void;
-};
-
-const DataImportBox = ({ dataType, text, mockHasData, actionfunction }: IDataImportBox) => {
-  return (
-    <CardWrapper>
-      {/* component content */}
-    </CardWrapper>
-  );
-};
-
-export default DataImportBox;
-```
-
-#### TypeScript Configuration
-- Strict mode enabled
-- Target: ESNext
-- JSX: react-jsx
-
-## Generated Code
-
-**Do not manually edit:**
-- `database/.gen/` - Generated by go-jet from SQL schema
-- `frontend/wailsjs/` - Generated by Wails for Go/JS bindings
-- `types/*_enum.go` - Generated by go-enum from comments
-
-To regenerate:
-```bash
-# Regenerate enums
-go generate ./types/...
-
-# Regenerate go-jet models (requires running migrations first)
-jet -dsn="path/to/db.sqlite" -schema=main -path=./database/.gen
-
-# Regenerate frontend Wails JS/TS bindings (after adding/changing bound App methods in app.go)
-wails generate module
-```
+- `rustfmt` defaults; keep clippy clean.
+- Errors: `sisu_core::Error` with `thiserror`; user-facing text lives in the `#[error]` strings. Add a variant rather than a stringly error.
+- Every `Sisu` method that writes opens one transaction and commits at the end; a failure leaves the database untouched. Keep it that way, and add an integration test for new rules.
+- The app never keeps state that the database already holds: after an action it calls `SisuApp::reload`, which rebuilds the `Snapshot`.
+- In `sisu-app` test modules import items explicitly (`use super::{fold};`), not `use super::*`: the glob brings `gpui`'s `test` macro into scope and `#[test]` stops compiling.
+- GPUI: tables use `ui::cell(width)` (relative widths, the row is `w_full`), long lists use `uniform_list`, dialogs use `window.open_dialog` / `open_alert_dialog` (needs the window opened through `gpui_kit::open_window`).
 
 ## Architecture
 
-### Domain Types (`types/`)
+### Data model
 
-Domain types are intentionally kept flat without nested relationships:
+- **Selection**: one per list (`approved`, `waitlist`), imported from one SiSU CSV each. Importing the approved list creates the 1st call; registrations with `ranking <= seats/2` go to the 1st semester, the rest to the 2nd. Odd seat counts are rejected (`OddSeatsCount`), so are approved rows without a ranking (`LineMapping` on `NU_CLASSIFICACAO`) and a course with more approved than seats in a semester (`TooManyApproved`).
+- **List order** (`model::list_order`): approved before waitlist, because the two lists' rankings are separate scales; inside each list, call order. Used for who can move up, call entries, attendance lists and call-list PDFs.
+- **Call lists** (`reports::call_list_groups`): per quota, the call's convocations first, then 2nd-semester students invited to move up in a separate block with its own title and numbering, so the public list never puts invitees inside the waitlist order. Declined invitations are left out.
+- **Candidate**: a person, reused by CPF (the same person can appear in both lists).
+- **Course**: time slot × quota, with seats for the year (half per semester).
+- **Call**: numbered; at most one open (`calling`) at a time (partial unique index).
+- **CallEntry** `(call, registration, kind)`: everything that happens is an entry tied to the call that produced it, so deleting a call undoes its effects. `kind` is `initial` (approved list), `waitlist` or `promotion` (invitation to move from the 2nd to the 1st semester). `outcome` is `pending`, `enrolled`, `absent` (initial/waitlist) or `declined` (promotion).
+- **Semester**: rows 1 and 2; `closed_after_call` records the last call number when it was closed.
+- A registration's current semester and status are derived from its entries (latest call wins; an accepted promotion moves it to the 1st semester).
 
-- `Selection` — Yearly batch import metadata (name, kind, year, institution, degree). **No semester field** — selections are annual; semester is a separate entity. (`types/selection.go`)
-- `Semester` — Academic term within a selection year (ID, year, number 1|2, status open|closed). Auto-created when an approved selection is imported. (`types/semester.go`)
-- `Registration` — Candidate's application (scores, ranking, status, candidate, nullable `SemesterID`). Approved registrations carry a `SemesterID` (1 or 2); waitlisted registrations have `SemesterID = nil`. (`types/registration.go`)
-- `Course` — Academic program (period, seats, quota, minimum score). `Seats` is a `types.Seats` value (`types/seats.go`) that stores the per-semester count, so an odd total is unrepresentable; build it with `types.NewSeats(total)` (returns `ErrOddSeatsCount` on odd). The database backs this with a `CHECK (seats % 2 = 0)` on `courses`.
-- `Call` — Enrollment call (status, number, `SemesterID`). Every call belongs to exactly one semester. (`types/call.go`)
-- `Candidate` — Personal data (name, CPF, address, contact)
+### Call flow
 
-**Design principle**: Domain types don't embed related entities (e.g., `Registration` doesn't contain `Course` or `Call`). Relationships are managed at the database level via foreign keys.
+1. Importing the approved list opens the 1st call with every approved registration, each in its semester.
+2. In an open call the operator records *Matriculou* / *Faltou* per row or in bulk.
+3. When a course has a free 1st-semester seat (an absence, a withdrawn invitation), the operator can invite an enrolled 2nd-semester student of the same course to move up (`offer_promotion`), suggested in ranking order. *Aceitou* moves the student to the 1st semester and frees the 2nd-semester seat; *Recusou* is final for that student. An invitation can be withdrawn.
+4. A call closes only when nothing is pending.
+5. A new call (`preview_call` / `create_call`) first offers each course's free 1st-semester seats to its enrolled 2nd-semester students, as `promotion` invitations in list order (approved before waitlist, then ranking); the waitlist gets the 1st-semester seats left over and then the free 2nd-semester seats, in call order (rule in `allocation.rs`; Gus's decision of Dec 17, 2026). A pending invitation holds the 1st-semester seat. An accepted one frees the student's 2nd-semester seat for the next call; a declined one is final, so its seat goes to the waitlist in the next call. Closing the 1st semester means nobody moves up and the waitlist only fills the 2nd (`offer_promotion` refuses). Closing the 2nd semester also stops invitations, because the seat a student would leave there could never be filled; the waitlist then gets every free 1st-semester seat (`offer_promotion` refuses with `SecondSemesterClosed`; Gus's decision of Dec 18, 2026).
+6. Semesters close and reopen independently while no call is open.
 
-### CSV Parser (`csvparser/`)
+### Legacy databases
 
-The CSV parser uses intermediate types to group related data during parsing:
+`db::open` refuses a database created by the Go version (it has golang-migrate's `schema_migrations` table) with `Error::LegacyDatabase`, without modifying it. The new default file name (`sisu2.db`) lets both versions coexist.
 
-```go
-// ParsedRegistration groups a registration with its related course and call
-type ParsedRegistration struct {
-    Registration *types.Registration
-    Course       *types.Course
-    Call         *types.Call
-}
+## Testing
 
-// ParsedSelection is returned by ToSelectionDomain()
-type ParsedSelection struct {
-    Selection     *types.Selection
-    Registrations []*ParsedRegistration
-}
-```
-
-### Database Layer (`database/`)
-
-Database operations use `qrm.DB` interface (from go-jet) to work with both transactions and direct connections:
-
-```go
-// Functions accept qrm.DB, allowing use inside or outside transactions
-func CreateSelection(db qrm.DB, selection *types.Selection) (int32, error)
-func CreateRegistration(db qrm.DB, args *CreateRegistrationArgs) error
-```
-
-Transaction handling is done via `Database.RunInTx()`:
-
-```go
-db.RunInTx(func(tx qrm.DB) error {
-    selectionID, _ := database.CreateSelection(tx, selection)
-    // ... more operations in same transaction
-    return nil
-})
-```
-
-#### CASCADE DELETE and Referential Integrity
-
-**IMPORTANT**: Registrations are NEVER deleted directly. The database enforces CASCADE DELETE:
-
-```sql
--- registrations.candidate_id foreign key has ON DELETE CASCADE
-candidate_id INTEGER NOT NULL REFERENCES candidates ON DELETE CASCADE
-```
-
-**Deletion Pattern:**
-- Delete candidates → Database automatically cascades to delete their registrations
-- Never call `DeleteRegistrations*()` functions when deleting selections
-- Only `Candidates → Registrations` uses CASCADE (tightly coupled entities)
-- All other relationships use RESTRICT (explicit control required)
-
-**Rationale:**
-- Candidates and registrations are essentially the same data split for organization
-- Prevents orphaned registrations at the database level
-- Simplifies deletion logic and prevents bugs
-- Maintains explicit control over other relationships (selections, courses, calls)
-
-**Example:**
-```go
-// CORRECT - Delete candidates, CASCADE handles registrations
-candidateIDs, _ := database.FetchCandidateIDsBySelectionID(tx, selectionID)
-database.DeleteCandidatesByIDs(tx, candidateIDs)  // Registrations auto-deleted
-
-// WRONG - Never delete registrations directly in selection deletion
-database.DeleteRegistrationsBySelectionID(tx, selectionID)  // Function doesn't exist
-database.DeleteCandidatesByIDs(tx, candidateIDs)
-```
-
-### Command Layer (`commands/`)
-
-Commands orchestrate business logic and transactions. Example flow for `LoadSelectionCommand`:
-
-1. Validate business rules (check existing selections)
-2. Parse CSV into `ParsedSelection`
-3. Run transaction: create selection, call, courses, candidates, registrations
-
-**Approved import specifics (`commands/load_selection.go`):**
-- Automatically finds-or-creates **Semester 1** and **Semester 2** records for the given year.
-- Splits approved candidates 50/50 by ranking: top half → Semester 1, bottom half → Semester 2. The rule lives in the domain method `Course.SemesterForRanking` (`types/course.go`), called per registration by the command; the CSV parser never sets `SemesterID`.
-- Every course must have an **even** total seat count (approved and waitlist files alike): the parser builds seats with `types.NewSeats`, so an odd count fails the import with `types.ErrOddSeatsCount` ("O número total de vagas deve ser par para divisão entre semestres."). This is intentional — odd counts are not auto-split.
-
-**Call creation specifics (`commands/create_call.go`):**
-- Requires a `SemesterID`. For a Semester-1 call, priority Semester-2 registrations (declined promotions) are promoted first, then remaining seats are filled from the waitlist.
-- Returns `ErrOpenCallExists` if another call is already open.
-
-### Wails Boundary (`app.go`)
-
-Every bound `App` method returns a concrete typed value plus `error` — there is no
-`Response{ Status; Msg; Data any }` wrapper. On success, Wails resolves the JS promise with
-the typed value (`*types.Selection`, `[]*types.Registration`, etc., or nothing for action
-methods); on failure it rejects with an `Error` whose `.message` is the Portuguese
-user-facing string produced by `translateError()` (`app.go`).
-
-- One vocabulary, no aliases: bound names use the domain terms `Registration` (never
-  "Application"), `Call` (never "RollCall") and `Waitlist` (never "Interested"), e.g.
-  `EnrollRegistration`, `FetchCalls`, `LoadWaitlistSelection`. UI-only identifiers (e.g. the
-  `useRollCallRows` hook) may use screen language, but don't add bound aliases.
-- Enums (`RegistrationStatus`, `SelectionKind`, `CallStatus`, `CoursePeriod`) serialize as
-  string literals (e.g. `"approved"`), not numeric codes.
-- `*Score` fields (`types/score.go`) serialize as a formatted string (e.g. `"655,16"`), not
-  a numeric struct. `Seats` (`types/seats.go`) serializes as the total seat count (a number).
-- `wails generate module` regenerates `frontend/wailsjs/go/main/App.d.ts` and `models.ts`
-  with these concrete TS types, so a shape change now fails at `tsc` time on the frontend
-  instead of silently drifting.
-
-## Domain Notes
-
-- **Selection**: A yearly batch import of candidates (approved or waitlist). Approved selections auto-create Semesters 1 and 2 and split candidates 50/50 by ranking.
-- **Semester**: An academic term (Number 1 or 2) within a selection year. Calls and approved registrations are tied to a semester. Created automatically on approved import — not created by the user directly.
-- **Registration**: A candidate's application to a course. Approved registrations have a `SemesterID`; waitlisted registrations do not.
-- **`declined_promotion`** status: a Semester-2 candidate who declined promotion to Semester 1. Can transition back to `approved`. Tracked via `RegistrationStatus` enum in `types/registration.go`.
-- **Call/Rollcall**: An enrollment call for a specific semester where approved candidates can enroll or be marked absent.
-- **Course**: Academic program with period (morning/evening) and quota info
-- Messages and UI are in Portuguese (pt-BR)
-- See **`docs/future-work.md`** for the design-improvement backlog and **`docs/testing.md`** for the integration-testing guide.
+See `docs/testing.md`. Backlog and open questions: `docs/future-work.md`.

@@ -1,0 +1,21 @@
+[package]
+name = "sisu-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Interface gráfica do SISU (GPUI)."
+
+[[bin]]
+name = "sisu"
+path = "src/main.rs"
+
+[dependencies]
+sisu-core.workspace = true
+gpui-kit = "1"
+dirs = "6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
